@@ -342,6 +342,7 @@ def _(Image, skdata, tp):
 def _(categories, images_exemple, mo, modeles_imagenet, time, torch, tp):
     _transfo = tp.transformation(224)
     _lignes = ["| Image | Modèle | Top 1 | Top 2 | Top 3 | Temps (ms) |", "|---|---|---|---|---|---|"]
+    resultats_imagenet = []
     for _nom_img, _img in images_exemple.items():
         _x = _transfo(_img.convert("RGB"))[None]
         for _nom_m, _m in modeles_imagenet.items():
@@ -353,10 +354,13 @@ def _(categories, images_exemple, mo, modeles_imagenet, time, torch, tp):
                 _ms = (time.perf_counter() - _t) / 5 * 1000
             _top = _p.topk(3)
             _cases = [f"{categories[i]} ({v:.0%})" for v, i in zip(_top.values.tolist(), _top.indices.tolist())]
+            resultats_imagenet.append({"image": _nom_img, "modèle": _nom_m,
+                                      "classe": categories[int(_top.indices[0])],
+                                      "confiance": float(_top.values[0]), "ms": _ms})
             _lignes.append(f"| {_nom_img} | {_nom_m} | " + " | ".join(_cases) + f" | {_ms:.0f} |")
     mo.vstack([(tp.grille([_i for _i in images_exemple.values()], list(images_exemple), n_col=4, taille=2.2)),
                mo.md("\n".join(_lignes))])
-    return
+    return (resultats_imagenet,)
 
 
 @app.cell(hide_code=True)
@@ -373,13 +377,22 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :**
+def _(mo, resultats_imagenet):
+    _chat = [r for r in resultats_imagenet if r["image"] == "chat"]
+    _astro = [r for r in resultats_imagenet if r["image"] == "astronaute"]
+    _rapide = min(resultats_imagenet, key=lambda r: r["ms"])
+    mo.md(f"""
+    **Réponse :**
 
-    1. ...
-    2. ...
-    3. ...
+    1. Pour le chat, les prédictions sont : {', '.join(r['modèle'] + ' → ' + r['classe'] for r in _chat)}.
+       Les modèles peuvent reconnaître des indices proches tout en différant sur la classe exacte.
+    2. Pour l'astronaute, absent des classes proposées :
+       {', '.join(r['modèle'] + ' → ' + r['classe'] + ' (' + format(r['confiance'], '.1%') + ')' for r in _astro)}.
+       Le softmax distribue toute sa masse entre les classes connues ; une forte valeur ne garantit pas
+       que l'image appartient à ce domaine. Il faut évaluer calibration et rejet sur des exemples hors domaine.
+    3. La passe la plus rapide observée ici est celle de **{_rapide['modèle']}**, {_rapide['ms']:.1f} ms.
+       Les mesures ci-dessus portent sur le CPU, après échauffement. Le choix de déploiement doit aussi
+       tenir compte de l'accuracy obtenue sur notre tâche et de la variabilité des temps.
     """)
     return
 
@@ -447,19 +460,21 @@ def _(mo):
     teste si le modèle a un attribut `fc`, ce qui permet d'écrire une seule fonction pour les trois modèles.
 
     - ResNet-18 (torchvision) : la tête s'appelle `fc`
-    - EfficientNet-B0 (torchvision) : ?
-    - DeiT-tiny (timm) : ?
+    - EfficientNet-B0 (torchvision) : `classifier`
+    - DeiT-tiny (timm) : `head`
     """)
     return
 
 
 @app.cell
-def _(nn):
+def exercice_tete(nn):
     def retirer_tete(modele):
         """Remplace la couche de classification par nn.Identity() et renvoie le modèle."""
-        # TODO 1 : trouvez la tête de classification et remplacez-la par nn.Identity().
-        # La même fonction doit marcher pour les trois modèles.
-        raise NotImplementedError("À compléter")
+        for nom in ("fc", "classifier", "head"):
+            if hasattr(modele, nom):
+                setattr(modele, nom, nn.Identity())
+                return modele
+        raise ValueError("Tête inconnue : attendu fc, classifier ou head.")
     return (retirer_tete,)
 
 
@@ -572,12 +587,22 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :**
+def _(mo, resultats_fe):
+    _meilleur = max(resultats_fe, key=lambda r: r["accuracy validation"])
+    _rapide = min(resultats_fe, key=lambda r: r["ms / image (lecture et prétraitement compris)"])
+    _gros = max(resultats_fe, key=lambda r: r["paramètres du backbone (M)"])
+    mo.md(f"""
+    **Réponse :**
 
-    1. ...
-    2. ...
+    1. **{_meilleur['méthode']}** donne le meilleur score de validation :
+       **{_meilleur['accuracy validation']:.1%}**. Le plus gros backbone est {_gros['méthode']} :
+       le nombre de paramètres seul ne suffit pas à prévoir le classement.
+    2. Le plus rapide dans cette extraction est **{_rapide['méthode']}**, avec
+       {_rapide['accuracy validation']:.1%} de validation et
+       {_rapide['ms / image (lecture et prétraitement compris)']:.1f} ms/image.
+       Je privilégie le meilleur score si le budget le permet, sinon ce candidat rapide.
+       Ce temps inclut lecture et prétraitement, et utilise l'appareil du notebook ; un budget CPU doit
+       être confirmé sur la machine cible avec le même lot et la même résolution.
     """)
     return
 
@@ -605,13 +630,20 @@ def _(mo):
 
 
 @app.cell
-def _(np):
+def exercice_descripteurs(np):
+    from skimage.color import rgb2gray
     from skimage.feature import hog
 
     def descripteurs_classiques(image):
         """image : PIL.Image -> vecteur numpy de longueur 1812 (HOG + histogrammes de couleur)."""
-        # TODO 2
-        raise NotImplementedError("À compléter")
+        rgb = np.asarray(image.convert("RGB").resize((128, 128)))
+        contours = hog(rgb2gray(rgb), orientations=9, pixels_per_cell=(16, 16),
+                       cells_per_block=(2, 2))
+        histogrammes = []
+        for canal in range(3):
+            comptes, _ = np.histogram(rgb[:, :, canal], bins=16, range=(0, 256))
+            histogrammes.append(comptes / comptes.sum())
+        return np.concatenate([contours, *histogrammes])
     return (descripteurs_classiques,)
 
 
@@ -662,9 +694,9 @@ def _(
 
 
 @app.cell(hide_code=True)
-def _(mo, resultat_classique, resultats_fe, tp):
+def _(classes, mo, resultat_classique, resultats_fe, tp):
     tableau_comparatif = [resultat_classique] + list(resultats_fe)
-    mo.vstack([mo.md(f"Hasard : {1 / 37:.1%} (37 classes)."), tp.tableau(tableau_comparatif, mo)])
+    mo.vstack([mo.md(f"Hasard : {1 / len(classes):.1%} ({len(classes)} classes)."), tp.tableau(tableau_comparatif, mo)])
     return (tableau_comparatif,)
 
 
@@ -682,13 +714,20 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :**
+def _(mo, resultat_classique, resultats_fe):
+    _meilleur = max(resultats_fe, key=lambda r: r["accuracy validation"])
+    _ecart = 100 * (_meilleur["accuracy validation"] - resultat_classique["accuracy validation"])
+    mo.md(f"""
+    **Réponse :**
 
-    1. ...
-    2. ...
-    3. ...
+    1. Le meilleur transfert atteint **{_meilleur['accuracy validation']:.1%}**, contre
+       **{resultat_classique['accuracy validation']:.1%}** pour la baseline, soit **{_ecart:+.1f} points**.
+       Le calcul initial des embeddings est amorti ensuite ; le coût doit être rapporté aux erreurs évitées.
+    2. HOG et les histogrammes peuvent séparer des silhouettes et couleurs différentes, mais perdent des détails
+       locaux et leur organisation. Hypothèse : deux races au pelage et à la silhouette proches seront plus
+       difficiles à séparer. La matrice de confusion finale permet de vérifier cette piste sans régler le modèle.
+    3. Un tri de pièces sous éclairage et cadrage fixes, distinguées par une forme ou une couleur simple,
+       peut justifier une baseline classique : peu d'annotations et une inférence légère suffisent alors.
     """)
     return
 
@@ -721,8 +760,16 @@ def _(mo):
 @app.function
 def geler_backbone(modele, n_etages_degeles):
     """Gèle tout sauf les n derniers étages de modele.features et modele.classifier. Renvoie le modèle."""
-    # TODO 3
-    raise NotImplementedError("À compléter")
+    if not isinstance(n_etages_degeles, int) or not 0 <= n_etages_degeles <= len(modele.features):
+        raise ValueError("Le nombre d'étages doit être un entier entre 0 et la profondeur du backbone.")
+    for parametre in modele.parameters():
+        parametre.requires_grad_(False)
+    if n_etages_degeles:
+        for parametre in modele.features[-n_etages_degeles:].parameters():
+            parametre.requires_grad_(True)
+    for parametre in modele.classifier.parameters():
+        parametre.requires_grad_(True)
+    return modele
 
 
 @app.cell(hide_code=True)
@@ -749,11 +796,16 @@ def _(mo):
 
 
 @app.cell
-def _(torch):
+def exercice_optimiseur(torch):
     def creer_optimiseur(modele, lr_tete, lr_backbone):
         """Renvoie un AdamW avec un learning rate pour la tête et un autre pour le backbone dégelé."""
-        # TODO 4
-        raise NotImplementedError("À compléter")
+        tete = [p for p in modele.classifier.parameters() if p.requires_grad]
+        ids_tete = {id(p) for p in modele.classifier.parameters()}
+        backbone = [p for p in modele.parameters() if p.requires_grad and id(p) not in ids_tete]
+        groupes = [{"params": tete, "lr": lr_tete}]
+        if backbone:
+            groupes.append({"params": backbone, "lr": lr_backbone})
+        return torch.optim.AdamW(groupes, weight_decay=1e-4)
     return (creer_optimiseur,)
 
 
@@ -782,8 +834,19 @@ def _(mo):
 @app.function
 def entrainer_une_epoque(modele, chargeur, optimiseur, critere, appareil):
     """Entraîne le modèle sur un passage complet du chargeur. Renvoie la perte moyenne (float)."""
-    # TODO 5
-    raise NotImplementedError("À compléter")
+    modele.train()
+    perte_totale, n_exemples = 0.0, 0
+    for x, y in chargeur:
+        x, y = x.to(appareil), y.to(appareil)
+        optimiseur.zero_grad(set_to_none=True)
+        perte = critere(modele(x), y)
+        perte.backward()
+        optimiseur.step()
+        perte_totale += perte.item() * len(y)
+        n_exemples += len(y)
+    if not n_exemples:
+        raise ValueError("Le chargeur d'entraînement est vide.")
+    return perte_totale / n_exemples
 
 
 @app.cell(hide_code=True)
@@ -870,7 +933,7 @@ def _(
         return _m
 
     _dev = tp.appareil()
-    if tp.lance(bouton_entrainement):
+    if tp.lance(bouton_entrainement) and (not tp.AUTO or not _chemin.exists()):
         tp.fixer_graine(0)
         _ds_tr = tp.DatasetImages(img_tr, y_tr, tp.transformation(160, augmentation=True), pre_redim=184)
         _ds_va = tp.DatasetImages(img_va, y_va, tp.transformation(160), pre_redim=184)
@@ -895,6 +958,7 @@ def _(
         modele_ft = _construire(_sauvegarde["n_classes"])
         modele_ft.load_state_dict(_sauvegarde["etat"])
         historique_ft = _sauvegarde["historique"]
+        geler_backbone(modele_ft, historique_ft["config"]["étages dégelés"])
     modele_ft = modele_ft.to(_dev).eval()
     return historique_ft, modele_ft
 
@@ -917,20 +981,30 @@ def _(historique_ft, mo, plt):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :** reportez ici chaque configuration testée et son résultat, puis concluez.
+def _(historique_ft, mo, resultats_fe, tp):
+    import json as _json
 
-    | Étages dégelés | Époques | LR tête | LR backbone | Accuracy de validation | Durée |
-    |---|---|---|---|---|---|
-    | 0 | | | | | |
-    | | | | | | |
+    _cache = tp.charger_cache("tp1_essais_ft")
+    essais_ft = _json.loads(str(_cache["rapport"])) if _cache is not None else [historique_ft]
+    _lignes = ["| Étages dégelés | Époques | LR tête | LR backbone | Accuracy validation | Durée (s) |",
+               "|---|---|---|---|---|---|"]
+    for _essai in essais_ft:
+        _c = _essai["config"]
+        _lignes.append(f"| {_c['étages dégelés']} | {_c['époques']} | {_c['lr tête']} | {_c['lr backbone']} | "
+                       f"{_essai['accuracy'][-1]:.1%} | {_essai['durée (s)']} |")
+    _score = historique_ft["accuracy"][-1]
+    _meilleur_fe = max(r["accuracy validation"] for r in resultats_fe)
+    mo.md("\n".join(_lignes) + f"""
 
-    Conclusion (à résolution égale, dégeler des étages vaut-il son coût par rapport à la tête seule ? Les écarts
-    dépassent-ils l'incertitude de mesure ? Comment le résultat se situe-t-il par rapport au meilleur score de
-    l'étape 4 ? Quelle configuration retenez-vous ?) : ...
+    **Conclusion :** le modèle enregistré retient **{historique_ft['config']['étages dégelés']} étage(s)**,
+    avec **{_score:.1%}** sur validation, contre **{_meilleur_fe:.1%}** pour le meilleur transfert à 224 px.
+    Les essais ci-dessus utilisent 160 px, les mêmes augmentations et trois époques avec la graine 0.
+    Le choix est effectué sur la dernière époque de validation, avant toute mesure sur le test.
+    Un écart de quelques points sur 370 images reste incertain ; plusieurs graines seraient nécessaires
+    pour conclure sur la supériorité d'une configuration. Le script `scripts/experiences_tp1.py`
+    permet de reproduire la comparaison tête seule / deux étages.
     """)
-    return
+    return (essais_ft,)
 
 
 @app.cell(hide_code=True)
@@ -962,15 +1036,29 @@ def _(mo):
 
 
 @app.cell
-def _(bouton_test, classes, img_te, mo, modele_ft, np, tp, y_te):
-    mo.stop(not tp.lance(bouton_test),
+def _(bouton_test, classes, img_te, mo, modele_ft, np, time, tp, y_te):
+    import hashlib as _hashlib
+
+    _poids = tp.SORTIES / ("tp1_finetune_test.pt" if tp.MODE_TEST else "tp1_finetune.pt")
+    _images = y_te if tp.MODE_TEST else [str(p) for p in img_te]
+    _signature = _hashlib.sha256(_poids.read_bytes() + repr((classes, _images)).encode()).hexdigest()[:16]
+    _nom_cache = f"tp1_test_final_{_signature}"
+    _cache = tp.charger_cache(_nom_cache)
+    mo.stop(not (tp.lance(bouton_test) or _cache is not None),
             mo.md("Une fois votre configuration choisie sur la validation, cliquez pour la mesure finale sur le test."))
     ds_test_ft = tp.DatasetImages(img_te, y_te, tp.transformation(160), pre_redim=184)
-    pred_ft, probas_ft = tp.predire(modele_ft, ds_test_ft)
+    if _cache is None:
+        _debut = time.perf_counter()
+        _pred, _probas = tp.predire(modele_ft, ds_test_ft)
+        tp.sauver_cache(_nom_cache, pred=_pred, probas=_probas,
+                        ms=(time.perf_counter() - _debut) / len(ds_test_ft) * 1000)
+        _cache = tp.charger_cache(_nom_cache)
+    pred_ft, probas_ft = _cache["pred"], _cache["probas"]
+    resultat_test_ft = {"accuracy": float(np.mean(pred_ft == np.asarray(y_te))), "ms": float(_cache["ms"])}
     matrice_ft, _fig = tp.matrice_confusion(y_te, pred_ft, classes)
     mo.vstack([mo.md(f"Accuracy du modèle retenu sur le jeu de test : **{float(np.mean(pred_ft == np.asarray(y_te))):.1%}** "
                      f"({len(y_te)} images)."), _fig])
-    return ds_test_ft, matrice_ft, pred_ft
+    return ds_test_ft, matrice_ft, pred_ft, resultat_test_ft
 
 
 @app.cell(hide_code=True)
@@ -980,14 +1068,15 @@ def _(descripteurs_classiques, historique_ft, img_te, mo, np, pred_ft, svm_class
     _acc_classique = float(np.mean(svm_classique.predict(_f_te) == np.asarray(y_te)))
     _cfg = historique_ft["config"]
     _etages = _cfg.get("étages dégelés", _cfg.get("blocs dégelés"))
-    _final = [
+    resultats_test = [
         {"méthode": "HOG + couleur + SVM (baseline classique)", "accuracy test": round(_acc_classique, 3)},
         {"méthode": f"EfficientNet-B0, {_etages} étage(s) dégelé(s) (configuration retenue)",
          "accuracy test": round(float(np.mean(pred_ft == np.asarray(y_te))), 3)},
     ]
     mo.vstack([mo.md(f"**Mesure finale sur le jeu de test** ({len(y_te)} images), à reporter dans la fiche de décision :"),
-               tp.tableau(_final, mo)])
-    return
+               tp.tableau(resultats_test, mo)])
+    pred_classique = svm_classique.predict(_f_te)
+    return pred_classique, resultats_test
 
 
 @app.cell(hide_code=True)
@@ -1004,8 +1093,12 @@ def _(mo):
 @app.function
 def paires_les_plus_confondues(matrice, noms, k=5):
     """matrice[i, j] = nombre d'images de classe i prédites j. Renvoie [(nom_i, nom_j, nombre), ...]."""
-    # TODO 6
-    raise NotImplementedError("À compléter")
+    if k < 0:
+        raise ValueError("k doit être positif ou nul.")
+    paires = [(noms[i], noms[j], int(matrice[i, j]))
+              for i in range(len(noms)) for j in range(len(noms))
+              if i != j and matrice[i, j] > 0]
+    return sorted(paires, key=lambda paire: paire[2], reverse=True)[:k]
 
 
 @app.cell(hide_code=True)
@@ -1019,6 +1112,7 @@ def _(mo, tests, tp):
 def _(classes, ds_test_ft, matrice_ft, mo, np, ok_todo6, pred_ft, tp, y_te):
     tp.bloquer_si(not ok_todo6, mo, "Terminez le TODO 6 pour voir les confusions.")
     _paires = paires_les_plus_confondues(matrice_ft, classes, k=5)
+    mo.stop(not _paires, mo.md("Aucune confusion : toutes les images de test sont correctement classées."))
     _vrai, _predit, _ = _paires[0]
     _y, _p = np.asarray(y_te), np.asarray(pred_ft)
     _idx = np.flatnonzero((_y == classes.index(_vrai)) & (_p == classes.index(_predit)))[:4]
@@ -1034,13 +1128,22 @@ def _(classes, ds_test_ft, matrice_ft, mo, np, ok_todo6, pred_ft, tp, y_te):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :** ces confusions sont-elles compréhensibles pour un humain ? Quelles pistes (données,
-    résolution, modèle) proposeriez-vous pour les réduire ? Elles seraient à évaluer sur la validation, puis sur
-    un nouveau jeu de test.
+def _(classes, matrice_ft, mo, np, pred_classique, y_te):
+    _paires = paires_les_plus_confondues(matrice_ft, classes, k=3)
+    _matrice_classique = np.zeros_like(matrice_ft)
+    np.add.at(_matrice_classique, (np.asarray(y_te), pred_classique), 1)
+    _paires_classiques = paires_les_plus_confondues(_matrice_classique, classes, k=3)
+    mo.md(f"""
+    **Réponse :** principales confusions du transfert :
+    {', '.join(f'{a} → {b} ({n})' for a, b, n in _paires) or 'aucune'}.
+    Pour la baseline HOG + couleur :
+    {', '.join(f'{a} → {b} ({n})' for a, b, n in _paires_classiques) or 'aucune'}.
 
-    ...
+    Une apparence proche (pelage, oreilles, museau) et un cadrage partiel peuvent aussi rendre la tâche
+    ambiguë pour un humain ; les exemples ci-dessus permettent de vérifier cette explication visuellement.
+    HOG et les histogrammes ne décrivent pas finement les parties de l'animal. Des vues plus variées des races
+    confondues, un meilleur cadrage et une résolution supérieure sont des pistes à comparer sur la validation.
+    Ce diagnostic ne change pas le modèle évalué ; une nouvelle sélection exigerait un nouveau test réservé.
     """)
     return
 
@@ -1081,12 +1184,40 @@ def _(mo):
 
 
 @app.cell
-def _(torch):
+def exercice_gradcam(torch):
     def grad_cam(modele, couche, image, classe=None):
         """image : tenseur (1, 3, H, W). Renvoie une carte numpy (h, w) dans [0, 1] pour `classe`
         (par défaut, la classe prédite)."""
-        # TODO 7
-        raise NotImplementedError("À compléter")
+        if image.ndim != 4 or image.shape[0] != 1:
+            raise ValueError("Grad-CAM attend une seule image (1, C, H, W).")
+        activations = []
+
+        def observer(_module, _entree, sortie):
+            activations.append(sortie)
+
+        modes = [(module, module.training) for module in modele.modules()]
+        crochet = couche.register_forward_hook(observer)
+        try:
+            modele.eval()
+            # Une entrée différentiable permet aussi d'expliquer un backbone entièrement gelé.
+            with torch.enable_grad():
+                scores = modele(image.detach().requires_grad_(True))
+                cible = int(scores[0].argmax()) if classe is None else int(classe)
+                if not 0 <= cible < scores.shape[1]:
+                    raise ValueError("Indice de classe hors limites.")
+                if not activations:
+                    raise ValueError("La couche observée n'est pas utilisée par ce modèle.")
+                activation = activations[-1]
+                gradients = torch.autograd.grad(scores[0, cible], activation)[0]
+                poids = gradients.mean(dim=(2, 3), keepdim=True)
+                carte = (poids * activation).sum(dim=1)[0].relu()
+                carte = carte - carte.min()
+                carte = carte / (carte.max() + 1e-8)
+                return carte.detach().float().cpu().numpy()
+        finally:
+            crochet.remove()
+            for module, mode in modes:
+                module.training = mode
     return (grad_cam,)
 
 
@@ -1111,8 +1242,6 @@ def _(
     y_te,
 ):
     tp.bloquer_si(not ok_todo7, mo, "Terminez le TODO 7 pour appliquer Grad-CAM.")
-    for _p in modele_ft.parameters():
-        _p.requires_grad_(True)  # nécessaire si une partie du réseau était gelée
     _y, _pr = np.asarray(y_te), np.asarray(pred_ft)
     _rng = np.random.default_rng(0)  # des exemples tirés au hasard, pas seulement les premières races
     _justes = _rng.permutation(np.flatnonzero(_y == _pr))[:4]
@@ -1137,10 +1266,14 @@ def _(mo):
     `grad_cam(..., classe=vraie_classe)`. Grad-CAM aide à repérer un indice parasite ; il ne prouve pas que le
     modèle est fiable.
 
-    **Votre réponse :** le modèle regarde-t-il l'animal ou autre chose (fond, coussin, main) ?
-    Les erreurs s'expliquent-elles par la zone regardée ?
-
-    ...
+    **Réponse :** comparer les zones chaudes avec l'animal et son fond, pour les prédictions justes
+    comme pour les erreurs. Dans l'exécution réelle, le Miniature Pinscher correctement reconnu présente
+    aussi des zones chaudes dans le fond ; le museau est plus chaud sur le Staffordshire Bull Terrier pris
+    pour un Boxer. L'erreur du Siamois présente une zone chaude au-dessus de la tête, dans le décor.
+    Une carte centrée sur l'animal reste compatible avec une confusion entre races ; une zone chaude
+    sur le décor motive un test de masquage. À 5 × 5, la carte ne permet pas d'affirmer qu'un
+    détail précis (oreille ou œil) cause la décision. Elle fournit une piste de diagnostic, à vérifier par
+    occlusion ou changement de fond sur des données de validation, plutôt qu'une preuve de fiabilité.
     """)
     return
 
@@ -1165,7 +1298,7 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
-def _(
+def mini_application(
     Image,
     classes,
     grad_cam,
@@ -1174,17 +1307,21 @@ def _(
     ok_todo7,
     plt,
     televersement,
+    torch,
     tp,
 ):
     import io as _io
+    from PIL import ImageOps as _ImageOps
 
     mo.stop(not televersement.value, mo.md("En attente d'une image."))
     tp.bloquer_si(not ok_todo7, mo, "Terminez le TODO 7 d'abord.")
-    for _p in modele_ft.parameters():
-        _p.requires_grad_(True)  # Grad-CAM a besoin des gradients, même si une partie du réseau était gelée
-    _img = Image.open(_io.BytesIO(televersement.contents())).convert("RGB")
+    try:
+        _img = _ImageOps.exif_transpose(Image.open(_io.BytesIO(televersement.contents()))).convert("RGB")
+    except (OSError, ValueError):
+        mo.stop(True, mo.callout(mo.md("Image illisible. Choisissez un fichier JPEG, PNG ou WebP valide."), kind="warn"))
     _x = tp.transformation(160)(_img)[None].to(tp.appareil())
-    _p = modele_ft(_x).softmax(-1)[0].detach().cpu()
+    with torch.no_grad():
+        _p = modele_ft(_x).softmax(-1)[0].cpu()
     _top = _p.topk(3)
     _carte = grad_cam(modele_ft, modele_ft.features[-1], _x, classe=int(_top.indices[0]))
     _fig, _ax = plt.subplots(1, 2, figsize=(7, 3.4))
@@ -1199,13 +1336,18 @@ def _(
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :** sur une image qui n'est ni un chat ni un chien, que renvoie le modèle ? Ses probabilités,
-    qui somment toujours à 100 % sur les 37 races, permettent-elles de le détecter ? En service, qu'est-ce qui
-    différera des images de test (photos d'utilisateurs, appareils, cadrage) ?
-
-    ...
+def _(classes, images_exemple, mo, modele_ft, torch, tp):
+    _x = tp.transformation(160)(images_exemple["astronaute"])[None].to(tp.appareil())
+    with torch.no_grad():
+        _probas = modele_ft(_x).softmax(-1)[0].cpu()
+    _indice = int(_probas.argmax())
+    mo.md(f"""
+    **Réponse :** sur la photo de l'astronaute, le modèle impose la race **{classes[_indice]}**,
+    avec un score de **{float(_probas[_indice]):.1%}**, bien qu'aucun animal ne soit présent.
+    Les scores somment à 100 % sur les races connues et ne constituent pas une détection hors domaine.
+    En service, appareils, lumière, orientation, arrière-plan, recadrage, animaux multiples et races absentes
+    du jeu peuvent changer. Il faudrait une étape de détection/rejet évaluée sur des images adaptées,
+    ainsi qu'une calibration et une validation indépendantes sur des photos d'utilisateurs.
     """)
     return
 
@@ -1221,18 +1363,20 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
+def fiche_decision(historique_ft, mo, np, resultat_test_ft, resultats_test, tp, y_te):
+    _p = resultat_test_ft["accuracy"]
+    _delta = 1.96 * np.sqrt(_p * (1 - _p) / len(y_te))
+    mo.md(f"""
     | Rubrique | Votre réponse |
     |---|---|
     | Problème métier | Reconnaître la race d'un animal à partir d'une photo |
-    | Baseline classique et son score (test) | ... |
-    | Modèle retenu et pourquoi | ... |
-    | Métrique principale et score obtenu (test, avec son intervalle à 95 %) | ... |
-    | Coût (temps d'entraînement, temps d'inférence, matériel) | ... |
-    | Principaux cas d'échec | ... |
-    | Le deep learning est-il justifié ici ? | ... |
-    | Déployable en l'état ? Sinon, que manque-t-il ? | ... |
+    | Baseline classique et son score (test) | HOG + couleur + SVM, C choisi sur validation : {resultats_test[0]['accuracy test']:.1%} |
+    | Modèle retenu et pourquoi | EfficientNet-B0 à 160 px, {historique_ft['config']['étages dégelés']} étage(s) dégelé(s), configuration choisie sur validation |
+    | Métrique principale et score obtenu (test, avec son intervalle à 95 %) | Accuracy : {_p:.1%}, intervalle normal approximatif [{max(0, _p - _delta):.1%} ; {min(1, _p + _delta):.1%}], {len(y_te)} images |
+    | Coût (temps d'entraînement, temps d'inférence, matériel) | Entraînement retenu : {historique_ft['durée (s)']} s ; inférence par lot avec lecture et prétraitement : {resultat_test_ft['ms']:.1f} ms/image ; {tp.appareil()} |
+    | Principaux cas d'échec | Races proches, cadrages incomplets, fond corrélé à la race, images hors domaine |
+    | Le deep learning est-il justifié ici ? | Le tableau compare le gain mesuré à la baseline sur les mêmes images. Le transfert réutilise des motifs difficiles à coder à la main ; sa pertinence dépend du coût des erreurs et du budget d'inférence. |
+    | Déployable en l'état ? Sinon, que manque-t-il ? | Prototype : il manque rejet hors domaine, calibration, validation sur photos d'utilisateurs, suivi des dérives et contraintes de latence documentées. |
     """)
     return
 

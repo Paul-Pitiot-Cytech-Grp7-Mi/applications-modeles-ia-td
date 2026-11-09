@@ -163,3 +163,47 @@ Un notebook marimo est un fichier Python : il contient votre code et vos répons
 copie avec ses sorties, dans un dossier `__marimo__/` (par exemple `__marimo__/tp1_vision.html`, ou
 `projet/__marimo__/brique1_classification.html`). Ajoutez ces fichiers `.html` à vos commits : ce sont eux
 qui montrent ce que vous avez obtenu.
+
+## Travaux complétés et vérification locale
+
+Le TP 1 et son prolongement `projet/brique1_classification.py` sont implémentés. Les TP 2 à 6 ne figurent
+pas encore dans ce dépôt ni dans la version publiée de l'enseignant inspectée lors de ce travail.
+Le détail du périmètre et des contrôles est dans [SUIVI.md](SUIVI.md), les mesures dans
+[RESULTATS.md](RESULTATS.md), et les règles de contribution dans [CONTRIBUTING.md](CONTRIBUTING.md).
+
+```bash
+uv sync --locked
+uv run --locked python -m unittest discover -s tests -v
+uv run --locked marimo check --strict tp1_vision.py projet/brique1_classification.py
+```
+
+Pour reproduire les expériences Oxford : le chargement habituel télécharge les données. Si le serveur Oxford
+interrompt la connexion, `uv run --locked python scripts/preparer_oxford_miroir.py` utilise une copie
+des archives d'origine, à révision fixe, dont l'intégrité est vérifiée avant extraction. Les poids des trois
+modèles sont téléchargés automatiquement au premier lancement.
+
+```bash
+uv run --locked python scripts/experiences_tp1.py
+TP_AUTO=1 uv run --locked marimo export html tp1_vision.py -o __marimo__/tp1_vision.html --force
+TP_AUTO=1 uv run --locked marimo export html projet/brique1_classification.py -o projet/__marimo__/brique1_classification.html --force
+uv run --locked python scripts/verifier_exports.py __marimo__/tp1_vision.html projet/__marimo__/brique1_classification.html
+```
+
+`experiences_tp1.py` compare 0 et 2 étages dégelés, trois époques chacun, et sauvegarde la configuration
+retenue sur validation. `--recalculer` refait ces essais. L'export automatique recharge ce checkpoint au lieu
+de le remplacer. Les boutons du notebook permettent toujours de lancer manuellement un nouvel entraînement.
+La mesure finale est rechargée si le checkpoint n'a pas changé.
+
+Pour un contrôle complet sans réseau, les deux notebooks acceptent le mode fourni par le cours :
+
+```bash
+TP_MODE_TEST=1 TP_AUTO=1 uv run --locked marimo export html tp1_vision.py -o sorties/tp1_hors_ligne.html --force
+TP_MODE_TEST=1 TP_AUTO=1 uv run --locked marimo export html projet/brique1_classification.py -o sorties/brique1_hors_ligne.html --force
+uv run --locked python scripts/verifier_exports.py sorties/tp1_hors_ligne.html sorties/brique1_hors_ligne.html
+```
+
+Sous PowerShell, définir les variables avant la commande : `$env:TP_MODE_TEST="1"; $env:TP_AUTO="1"`.
+Les scores synthétiques vérifient uniquement le fonctionnement. Leurs exports restent dans `sorties/`,
+séparés des exports réels versionnés. Les caches et checkpoints synthétiques portent un suffixe `_test`.
+Les données, poids et checkpoints restent sur la machine et sont ignorés par Git ; aucun nouveau paquet
+ni changement de `uv.lock` n'est nécessaire.
