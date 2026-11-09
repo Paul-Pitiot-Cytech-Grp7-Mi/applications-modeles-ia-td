@@ -1,6 +1,7 @@
-# Applications et Modèles en IA — TD
+# Application au deep learning — TD
 
 Module ING3 option IA, CY Tech
+
 Chaque TD est un notebook **marimo** : un simple fichier Python que l'on ouvre dans le navigateur, avec des
 cellules à exécuter, du code à compléter et des tests automatiques. Les fichiers se versionnent proprement
 avec Git : c'est votre copie de ce dépôt, complétée, que vous rendez à la fin du module.
@@ -166,8 +167,9 @@ qui montrent ce que vous avez obtenu.
 
 ## Travaux complétés et vérification locale
 
-Le TP 1 et son prolongement `projet/brique1_classification.py` sont implémentés. Les TP 2 à 6 ne figurent
-pas encore dans ce dépôt ni dans la version publiée de l'enseignant inspectée lors de ce travail.
+Le TP 1 et son prolongement `projet/brique1_classification.py` sont implémentés. Les TD 2 (`tp2_detection.py`)
+et 3 (`tp3_series_temporelles.py`), ainsi que le sujet du projet (`projet/SUJET.md`), ont été récupérés le
+9 novembre 2026 depuis le dépôt de l'enseignant et restent à compléter.
 Le détail du périmètre et des contrôles est dans [SUIVI.md](SUIVI.md), les mesures dans
 [RESULTATS.md](RESULTATS.md), et les règles de contribution dans [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -207,3 +209,10 @@ Les scores synthétiques vérifient uniquement le fonctionnement. Leurs exports 
 séparés des exports réels versionnés. Les caches et checkpoints synthétiques portent un suffixe `_test`.
 Les données, poids et checkpoints restent sur la machine et sont ignorés par Git ; aucun nouveau paquet
 ni changement de `uv.lock` n'est nécessaire.
+
+## Licences
+
+Le modèle fourni au TD 2, `modeles/tp2_yolov8n_ppe_20ep.pt`, est un YOLOv8n d'[Ultralytics](https://github.com/ultralytics/ultralytics)
+fine-tuné sur le jeu [Construction-PPE](https://docs.ultralytics.com/datasets/detect/construction-ppe/) ; les
+poids YOLOv8 et ce jeu sont distribués sous licence [AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html),
+et ce modèle l'est donc aussi.

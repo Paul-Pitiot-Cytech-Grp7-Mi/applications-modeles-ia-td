@@ -1,9 +1,10 @@
 # Projet Usine 4.0
 
-Un fichier marimo par brique (brique1_classification.py, ...). Le sujet complet est distribué au Jour 1.
+Le sujet, l'organisation et la notation sont dans [`SUJET.md`](SUJET.md).
 
-Pour démarrer une brique, copiez `brique_modele.py` sous le nom de la brique, puis ouvrez la copie avec
-`marimo edit projet/<nom de la brique>.py` depuis la racine du dépôt.
+Les notebooks du projet se rangent ici, organisés comme vous le souhaitez. Pour en démarrer un, vous pouvez
+copier `brique_modele.py` et l'ouvrir avec `marimo edit projet/<nom du fichier>.py` depuis la racine du dépôt.
+Remplacez ce fichier par votre propre README : il doit dire dans quel ordre lancer vos notebooks.
 
 ## Brique 1 complétée
 
@@ -20,7 +21,8 @@ jusqu'au bilan final. Les calculs sont derrière des boutons et leurs résultats
 Les fonctions du TP 1 sont recopiées conformément au modèle du cours et testées dans les deux notebooks.
 
 Les résultats réels et les figures sont dans `projet/__marimo__/brique1_classification.html` et leur synthèse
-dans [RESULTATS.md](../RESULTATS.md). Les briques 2 à 4 ne sont pas inventées en l'absence de leurs énoncés.
+dans [RESULTATS.md](../RESULTATS.md). Le découpage utilisé (`n_test_par_classe=100`, `n_val_par_classe=20`,
+graine 0) est celui de `tp.decoupage_neu()`, imposé pour tout le projet par [`SUJET.md`](SUJET.md).
 
 ## Données NEU utilisées
 

@@ -113,8 +113,8 @@ Les exports réels et synthétiques ne contiennent aucune erreur de cellule. Les
 contrôlés contre le corps exécuté du code source, en tenant compte de la sérialisation de marimo.
 Les commandes exactes de tests, compilation et contrôle sont consignées dans [SUIVI.md](SUIVI.md).
 
-Les TP 2 à 6 et les énoncés des briques 2 à 4 ne sont pas présents dans les sources disponibles.
-Leur réalisation nécessite leur mise à disposition. Les extensions explicitement facultatives de l'étape 11
+Les TD 2 et 3 et le sujet du projet ont été récupérés le 9 novembre 2026 et ne sont pas encore traités ;
+les TD 4 à 6 ne sont pas encore publiés. Les extensions explicitement facultatives de l'étape 11
 (fine-tuning DeiT et augmentations renforcées) ne font pas partie de ce périmètre.
 Les deux livrables restent des prototypes pédagogiques : une mise en service nécessiterait notamment
 des données indépendantes, une politique de rejet et des critères métier. Aucun envoi distant n'a été réalisé.

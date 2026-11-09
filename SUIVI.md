@@ -54,7 +54,22 @@ ne disposent que d'un modèle générique et restent hors de ce périmètre.
 
 ## Limites et reprise
 
-Les TP 2 à 6 et les énoncés des briques 2 à 4 ne peuvent pas être réalisés sans leurs sources.
+Les TD 2 et 3 et le sujet du projet sont disponibles depuis le 9 novembre 2026 (voir ci-dessous) et restent
+à traiter ; les TD 4 à 6 ne sont pas encore publiés.
 Les options « pour aller plus loin » du TP 1 sont facultatives et ne sont pas incluses.
 Les données, caches et checkpoints restent disponibles localement dans les dossiers ignorés par Git.
 Les exports HTML réels sont versionnables ; les commandes de reproduction figurent dans les README.
+
+## Mise à jour depuis le dépôt de l'enseignant (9 novembre 2026)
+
+- Travail du TP 1 et de la brique 1 enregistré dans un commit dédié, puis fusion de `prof/main`
+  (`FranklinB13/applications-modeles-ia-td`, commit `7e5bd46`) sans passer par `recuperer_td.py` et sans push.
+- Nouveautés intégrées : `tp2_detection.py`, `tp3_series_temporelles.py`, `outils/tests_tp2.py`,
+  `outils/tests_tp3.py`, `projet/SUJET.md`, `modeles/tp2_yolov8n_ppe_20ep.pt`, nouveau nom du module,
+  `tp.decoupage_neu()` et nouvelle source de Construction-PPE dans `outils/tp_utils.py`.
+- Conflits limités à `README.md` et `projet/README.md`, résolus en gardant les deux contenus ; mentions des
+  TD manquants actualisées. Le titre de `tp1_vision.py` a fusionné sans conflit.
+- `charger_neu` réécrit par l'enseignant : même découpage qu'avant. La brique 1 (`n_test_par_classe=100`,
+  `n_val_par_classe=20`, graine 0) correspond au découpage commun `tp.decoupage_neu()` exigé par le sujet.
+- Le changement de titre rendait `__marimo__/tp1_vision.html` obsolète : réexport réel avec `TP_AUTO=1`,
+  checkpoint et caches existants, sans réentraînement.
