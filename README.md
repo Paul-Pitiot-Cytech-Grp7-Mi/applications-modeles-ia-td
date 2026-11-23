@@ -170,14 +170,15 @@ qui montrent ce que vous avez obtenu.
 
 Le TP 1 et son prolongement `projet/brique1_classification.py` sont implémentés, ainsi que les TD 2
 (`tp2_detection.py`) et 3 (`tp3_series_temporelles.py`), récupérés le 9 novembre 2026 depuis le dépôt de
-l'enseignant. Le sujet du projet (`projet/SUJET.md`) et la brique 2 restent à traiter.
+l'enseignant, et les TD 4 (`tp4_foundation_models.py`) et 5a (`tp5a_graphes.py`), récupérés le 23 novembre 2026.
+Le TD 5b, le sujet du projet (`projet/SUJET.md`) et la brique 2 restent à traiter.
 Le détail du périmètre et des contrôles est dans [SUIVI.md](SUIVI.md), les mesures dans
 [RESULTATS.md](RESULTATS.md), et les règles de contribution dans [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
 uv sync --locked
 uv run --locked python -m unittest discover -s tests -v
-uv run --locked marimo check --strict tp1_vision.py projet/brique1_classification.py tp2_detection.py tp3_series_temporelles.py
+uv run --locked marimo check --strict tp1_vision.py projet/brique1_classification.py tp2_detection.py tp3_series_temporelles.py tp4_foundation_models.py tp5a_graphes.py
 ```
 
 Pour reproduire les expériences Oxford : le chargement habituel télécharge les données. Si le serveur Oxford
@@ -233,6 +234,22 @@ deux variantes de prévision du TD 3 (sans puis avec normalisation par fenêtre)
 prévisions manquent dans `cache/`. Les seuils sont choisis sur la validation par des règles écrites dans les
 notebooks, puis mesurés une seule fois sur le test. Le mode `TP_MODE_TEST=1` ne fournit pas de données
 synthétiques pour ces deux TD : seuls DeepLab (TD 2, poids aléatoires) et les caches (suffixe `_test`) changent.
+
+### TD 4 et TD 5a
+
+Le TD 4 utilise la nouvelle version de Construction-PPE (700 / 100 / 200 images, 12 classes), téléchargée par
+`tp.preparer_construction_ppe()`. L'ancienne copie, utilisée pour le TD 2, est gardée dans
+`donnees/construction-ppe-ancienne-td2/`. CLIP (600 Mo) et Cora (8 Mo) sont téléchargés au premier lancement.
+L'étape 8 du TD 4 (piste A) utilise NEU dans `donnees/NEU/`.
+
+```bash
+TP_AUTO=1 uv run --locked marimo export html tp4_foundation_models.py -o __marimo__/tp4_foundation_models.html --force
+TP_AUTO=1 uv run --locked marimo export html tp5a_graphes.py -o __marimo__/tp5a_graphes.html --force
+uv run --locked python scripts/verifier_exports.py __marimo__/tp4_foundation_models.html __marimo__/tp5a_graphes.html
+```
+
+Les réponses sont calculées à partir des résultats. Au TD 4, la formulation des classes est choisie sur les
+vignettes de réglage, puis mesurée une seule fois sur les vignettes mises de côté.
 
 ## Licences
 

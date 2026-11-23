@@ -223,12 +223,16 @@ def _(cora, mo, torch, tp):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :** laquelle des deux informations est la plus utile ici, le contenu ou les liens ?
-    Reliez-le au pourcentage de citations entre articles du même thème affiché plus haut.
+def _(cora, mo, np, resultats_classiques):
+    _acc = {r["utilise"]: r["accuracy test"] for r in resultats_classiques}
+    _y, _aretes = cora["y"].numpy(), cora["aretes"]
+    _meme_theme = np.mean(_y[_aretes[:, 0]] == _y[_aretes[:, 1]])
+    mo.md(f"""
+    *Question : laquelle des deux informations est la plus utile ici, le contenu ou les liens ?*
 
-    ...
+    **Réponse :** les liens. La propagation d'étiquettes obtient {_acc['les liens']:.1%}, contre
+    {_acc['le contenu']:.1%} pour les mots seuls. C'est logique : {_meme_theme:.0%} des citations relient deux
+    articles du même thème. Un article a donc presque toujours le thème de ses voisins.
     """)
     return
 
@@ -258,11 +262,12 @@ def _(mo):
 
 
 @app.cell
-def _(torch):
+def exercice_normalisation(torch):
     def normaliser_adjacence(A):
         """A : (N, N) à valeurs 0/1. Renvoie D^(-1/2) (A + I) D^(-1/2), sans modifier A."""
-        # TODO 1
-        raise NotImplementedError("À compléter")
+        A_boucles = A + torch.eye(len(A))  # nouveau tenseur : A n'est pas modifiée
+        racine_degres = A_boucles.sum(dim=1).sqrt()
+        return A_boucles / (racine_degres[:, None] * racine_degres[None, :])
     return (normaliser_adjacence,)
 
 
@@ -285,7 +290,7 @@ def _(mo):
 
 
 @app.cell
-def _(nn):
+def exercice_couche_gcn(nn):
     class CoucheGCN(nn.Module):
         def __init__(self, entree, sortie):
             super().__init__()
@@ -293,8 +298,7 @@ def _(nn):
 
         def forward(self, x, A_norm):  # x : (N, entree), A_norm : (N, N)
             """Chaque nœud transforme ses caractéristiques, puis agrège celles de ses voisins."""
-            # TODO 2
-            raise NotImplementedError("À compléter")
+            return A_norm @ self.lineaire(x)
     return (CoucheGCN,)
 
 
@@ -411,8 +415,9 @@ def _(
          "accuracy test": f"{_cache[f'acc_{n}'].mean():.3f} (de {_cache[f'acc_{n}'].min():.3f} à {_cache[f'acc_{n}'].max():.3f})",
          "entraînement (s)": round(float(_cache[f"duree_{n}"]), 1)}
         for n in ["MLP", "GCN", "GAT"]]
+    acc_noeuds = {n: _cache[f"acc_{n}"] for n in ["MLP", "GCN", "GAT"]}  # 3 essais par modèle, pour les réponses
     tp.tableau(tableau_noeuds, mo)
-    return (A_norm,)
+    return A_norm, acc_noeuds
 
 
 @app.cell(hide_code=True)
@@ -449,8 +454,9 @@ def _(A_norm, GCN, bouton_profondeur, cora, mo, np, plt, tp):
     _ax.set_ylabel("accuracy test")
     _ax.set_ylim(0, 1)
     _fig.tight_layout()
+    acc_profondeur = dict(zip(_cache["prof"].tolist(), _cache["acc"].tolist()))  # couches -> accuracy test
     _fig
-    return
+    return (acc_profondeur,)
 
 
 @app.cell(hide_code=True)
@@ -470,13 +476,27 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :**
+def _(acc_noeuds, acc_profondeur, mo, resultats_classiques):
+    _base = {r["utilise"]: r["accuracy test"] for r in resultats_classiques}
+    _moy = {n: float(v.mean()) for n, v in acc_noeuds.items()}
+    _gain = 100 * (_moy["GCN"] - max(_base.values()))
+    _p = acc_profondeur
+    mo.md(f"""
+    **Réponse :**
 
-    1. ...
-    2. ...
-    3. ...
+    1. Le GCN obtient {_moy['GCN']:.1%} en moyenne, contre {_base['le contenu']:.1%} pour les mots seuls et
+       {_base['les liens']:.1%} pour les liens seuls : {_gain:.0f} points de plus que la meilleure baseline.
+       Les liens corrigent les mots ambigus. Les mots aident les articles peu cités. Le MLP, sans les liens,
+       reste à {_moy['MLP']:.1%}.
+    2. Non. GAT obtient {_moy['GAT']:.1%}, presque comme le GCN. Ses essais vont de {acc_noeuds['GAT'].min():.1%} à
+       {acc_noeuds['GAT'].max():.1%} : l'écart avec le GCN est dans le bruit. Sur Cora, la plupart des voisins ont
+       le même thème : les pondérer autrement change peu. L'attention serait utile si les voisins étaient de
+       qualité inégale : graphe bruité, liens de natures différentes, nœuds reliés à des voisins très variés.
+    3. Une couche : {_p[1]:.1%}. Un nœud ne voit que ses voisins directs, pas les voisins de ses voisins.
+       Deux couches : {_p[2]:.1%}, le meilleur score. Quatre couches : {_p[4]:.1%}. Huit couches : {_p[8]:.1%}.
+       Le réseau profond s'effondre. Après huit agrégations, les représentations se ressemblent toutes
+       (sur-lissage). Sans connexions résiduelles, il est aussi plus dur à entraîner. Avec un seul essai par
+       profondeur, il faudrait d'abord répéter avec plusieurs graines avant de conclure.
     """)
     return
 
@@ -513,11 +533,14 @@ def _(mo):
 
 
 @app.cell
-def _(np):
+def exercice_recommandation(np):
     def recommander(embeddings, noeud, k, deja_lies):
         """Indices des k nœuds les plus similaires à `noeud`, hors lui-même et hors `deja_lies`."""
-        # TODO 3
-        raise NotImplementedError("À compléter")
+        normes = np.linalg.norm(embeddings, axis=1, keepdims=True)
+        unitaires = embeddings / np.maximum(normes, 1e-12)  # un vecteur nul reste nul
+        similarites = unitaires @ unitaires[noeud]
+        similarites[[noeud, *deja_lies]] = -np.inf  # jamais recommandés
+        return np.argsort(-similarites)[:k]
     return (recommander,)
 
 
@@ -571,19 +594,21 @@ def _(
     ]
     _voisins = [torch.nonzero(_A[i]).flatten().tolist() for i in range(len(_A))]
     _lignes = []
+    resultats_reco = {}  # embedding -> part des citations cachées retrouvées
     for _nom, _emb in mo.status.progress_bar(_embeddings, title="Évaluation des quatre embeddings"):
         _trouvees = [int(v in recommander(_emb, int(u), 20, _voisins[int(u)])) for u, v in _cachees]
+        resultats_reco[_nom] = float(np.mean(_trouvees))
         _lignes.append({"embedding": _nom, "dimension": _emb.shape[1],
                         "citations cachées retrouvées dans les 20 premières suggestions": f"{np.mean(_trouvees):.1%}"})
     mo.vstack([mo.md("Tirer 20 articles au hasard parmi 2 708 retrouverait la bonne citation dans 0,7 % des cas."),
                tp.tableau(_lignes, mo)])
-    return
+    return (resultats_reco,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Votre réponse :**
+    **Questions**
 
     1. Votre pronostic était-il le bon ? Quel embedding gagne, et a-t-il demandé un entraînement ?
     2. Le GCN est le meilleur modèle pour classer les thèmes. Pourquoi sa couche cachée est-elle si mal placée
@@ -591,8 +616,26 @@ def _(mo):
        pour distinguer deux articles du même thème ?
     3. Transposez à un site de commerce en ligne : que seraient les nœuds, les arêtes, les caractéristiques, et
        qu'est-ce qu'une « citation cachée » ?
+    """)
+    return
 
-    ...
+
+@app.cell
+def _(mo, resultats_reco):
+    _mots, _liens, _propages, _gcn = resultats_reco.values()  # dans l'ordre du tableau
+    mo.md(f"""
+    **Réponse :**
+
+    1. Mon pronostic était le GCN entraîné. Il est faux. Les mots propagés deux fois gagnent : {_propages:.1%} des
+       citations cachées retrouvées, contre {_liens:.1%} pour les liens seuls, {_mots:.1%} pour les mots seuls et
+       {_gcn:.1%} pour le GCN. Ils ne demandent aucun entraînement.
+    2. Pour classer, le GCN n'a besoin que du thème. Sa couche cachée garde donc surtout le thème : deux articles
+       du même thème y deviennent presque identiques. Pour recommander, il faut au contraire distinguer les
+       articles d'un même thème, par leurs mots précis et leurs voisins précis. L'entraînement a effacé cette
+       information. D'où {_gcn:.1%}, moins bien que les mots bruts.
+    3. Nœuds : les clients et les produits. Arêtes : les achats, les clics ou les notes. Caractéristiques : la
+       description, la catégorie et le prix d'un produit ; le profil d'un client. Une « citation cachée » : un
+       achat retiré du graphe pour le test, comme un achat futur que le système doit prévoir.
     """)
     return
 
@@ -620,16 +663,25 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
+def _(acc_noeuds, mo, resultats_classiques, resultats_reco):
+    _base = {r["utilise"]: r["accuracy test"] for r in resultats_classiques}
+    _gcn = float(acc_noeuds["GCN"].mean())
+    _mots, _liens, _propages, _gcn_reco = resultats_reco.values()
+    mo.md(f"""
     | Rubrique | Classer des articles avec 140 étiquettes | Recommander des citations |
     |---|---|---|
-    | Baselines classiques et leurs scores | ... | ... |
-    | Méthode retenue et pourquoi | ... | ... |
-    | Score obtenu | ... | ... |
-    | Le deep learning est-il justifié ? | ... | ... |
-    | Limite principale pour un graphe industriel (millions de nœuds, nouveaux nœuds chaque jour) | ... | ... |
+    | Baselines classiques et leurs scores | mots seuls {_base['le contenu']:.1%}, propagation d'étiquettes {_base['les liens']:.1%} (accuracy test) | mots seuls {_mots:.1%}, lignes d'adjacence {_liens:.1%} (citations retrouvées dans le top 20) |
+    | Méthode retenue et pourquoi | GCN à 2 couches : il combine les mots et les liens. GAT fait pareil, en plus complexe. | Mots propagés deux fois : le meilleur score, sans aucun entraînement. |
+    | Score obtenu | {_gcn:.1%} (moyenne de 3 essais) | {_propages:.1%} |
+    | Le deep learning est-il justifié ? | Oui : {100 * (_gcn - max(_base.values())):.0f} points de plus que la meilleure baseline, pour quelques secondes d'entraînement. | Pas sous cette forme : le GCN entraîné à classer ne retrouve que {_gcn_reco:.1%}. Il faudrait l'entraîner sur la recommandation elle-même. |
+    | Limite principale pour un graphe industriel (millions de nœuds, nouveaux nœuds chaque jour) | La matrice d'adjacence N x N ne tient plus en mémoire, et un nouveau nœud oblige à tout recalculer. Il faut échantillonner les voisins par mini-lots (GraphSAGE). | Mêmes limites. En plus, comparer chaque nœud à tous les autres coûte trop cher : il faut un index de recherche approximatif. |
+    """)
+    return
 
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ### Pour aller plus loin (si vous avez terminé)
 
     - Identifiez dans votre futur secteur un jeu de données qui est naturellement un graphe. Quels seraient les

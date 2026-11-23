@@ -166,6 +166,68 @@ protocoles (0,755 avec l'enregistrement sans anomalie, 0,946 avec le début de c
 
 Le rendu complet est dans [l'export HTML du TP 3](__marimo__/tp3_series_temporelles.html).
 
+## TD 4 — Foundation models et diffusion
+
+Mesures du 23 novembre 2026, sur CPU (Apple M1). Données : nouvelle version de Construction-PPE (700 / 100 / 200
+images, 12 classes). Modèle : CLIP ViT-B/32 (LAION-400M). Les six TODO passent les 22 contrôles fournis.
+
+| Formulation des 5 classes | Accuracy, vignettes de réglage |
+|---|---:|
+| mots seuls, en anglais | 86,9 % |
+| « a photo of a ... » | 88,9 % |
+| descriptions précises (retenue) | **90,9 %** |
+| en français | 90,1 % |
+
+La formulation retenue obtient **90,4 %** sur les vignettes mises de côté, mesurées une seule fois. Les
+lunettes restent la classe la plus faible (62 % au réglage).
+
+| Exemples annotés par classe | 1 | 2 | 5 | 10 | 20 |
+|---|---:|---:|---:|---:|---:|
+| CLIP + sonde linéaire | 82,3 % | 93,4 % | 95,5 % | 97,3 % | 98,3 % |
+| Classique (pixels + couleur + SVM) | 33,9 % | 46,8 % | 58,4 % | 67,5 % | 75,3 % |
+
+La sonde linéaire dépasse le zéro-shot dès 2 exemples par classe.
+
+Recherche par texte dans 500 images, précision à 10 (hasard entre parenthèses) : casque 100 % (77 %), gilet
+100 % (82 %), gants 80 % (65 %), lunettes 70 % (47 %), « without a helmet » 20 % (46 %). CLIP gère mal la
+négation : 8 des 10 premières images de cette requête montrent un casque.
+
+Diffusion sur points 2D : les points générés sont nouveaux. Seuls 10 sur 2 000 tombent à moins de 0,001 d'un
+point d'entraînement. Sans le bruit frais z, ils s'effondrent au centre. Sur Fashion-MNIST, la classe « basket » : g = 0 donne des
+vêtements au hasard, g = 2 et g = 5 donnent des baskets. La diversité baisse quand g augmente (écart-type moyen
+d'un pixel : 0,36, puis 0,15, puis 0,12).
+
+Étape 8, piste A (NEU, précision à 5) : CLIP obtient de 0,98 à 1,00 selon le type de défaut. La méthode
+classique (pixels + histogrammes) obtient de 0,08 à 0,72.
+
+Le rendu complet est dans [l'export HTML du TD 4](__marimo__/tp4_foundation_models.html).
+
+## TD 5a — Graphes et recommandation
+
+Cora : 2 708 articles, 140 étiquettes pour l'entraînement, 1 000 articles de test. Les trois TODO passent les
+11 contrôles fournis.
+
+| Méthode | Utilise | Accuracy test |
+|---|---|---:|
+| Régression logistique | les mots | 59,2 % |
+| Propagation d'étiquettes | les liens | 72,9 % |
+| MLP (3 essais) | les mots | 56,6 % |
+| GCN, 2 couches (3 essais) | les deux | **81,7 %** |
+| GAT (3 essais) | les deux | 81,4 % |
+
+GCN selon la profondeur (un essai) : 68,1 % avec 1 couche, 81,5 % avec 2, 64,6 % avec 4, 31,8 % avec 8.
+
+Recommandation : part des 500 citations cachées retrouvées dans les 20 premières suggestions.
+
+| Embedding | Citations retrouvées |
+|---|---:|
+| Mots | 24,8 % |
+| Lignes de la matrice d'adjacence | 40,4 % |
+| Mots propagés deux fois, sans apprentissage | **52,4 %** |
+| Couche cachée du GCN entraîné à classer | 16,8 % |
+
+Le rendu complet est dans [l'export HTML du TD 5a](__marimo__/tp5a_graphes.html).
+
 ## Vérifications et limites
 
 Les tests fournis sont inchangés. Les tests de régression couvrent notamment les données grises/RGBA,
@@ -179,8 +241,8 @@ Les exports réels et synthétiques ne contiennent aucune erreur de cellule. Les
 contrôlés contre le corps exécuté du code source, en tenant compte de la sérialisation de marimo.
 Les commandes exactes de tests, compilation et contrôle sont consignées dans [SUIVI.md](SUIVI.md).
 
-Les TD 2 et 3 sont traités ci-dessus ; le sujet du projet et la brique 2 restent à traiter,
-et les TD 4 à 6 ne sont pas encore publiés. Les extensions explicitement facultatives de l'étape 11
+Les TD 2, 3, 4 et 5a sont traités ci-dessus ; le TD 5b, le sujet du projet et la brique 2 restent à
+traiter, et le TD 6 n'est pas encore publié. Les extensions explicitement facultatives de l'étape 11
 (fine-tuning DeiT et augmentations renforcées) ne font pas partie de ce périmètre.
 Les deux livrables restent des prototypes pédagogiques : une mise en service nécessiterait notamment
 des données indépendantes, une politique de rejet et des critères métier. Aucun envoi distant n'a été réalisé.

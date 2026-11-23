@@ -228,11 +228,12 @@ def _(mo):
 
 
 @app.cell
-def _(np):
+def exercice_cosinus(np):
     def similarite_cosinus(A, B):
         """A : (n, d), B : (m, d) -> tableau (n, m) des similarités cosinus."""
-        # TODO 1
-        raise NotImplementedError("À compléter")
+        A = A / np.linalg.norm(A, axis=1, keepdims=True)  # chaque vecteur ramené à la longueur 1
+        B = B / np.linalg.norm(B, axis=1, keepdims=True)
+        return A @ B.T
     return (similarite_cosinus,)
 
 
@@ -259,11 +260,13 @@ def _(mo):
 
 
 @app.cell
-def _(np, similarite_cosinus):
+def exercice_zero_shot(np, similarite_cosinus):
     def classer_zero_shot(emb_images, emb_textes, temperature=100):
         """Probabilité de chaque classe pour chaque image : softmax(temperature x cosinus)."""
-        # TODO 2
-        raise NotImplementedError("À compléter")
+        scores = temperature * similarite_cosinus(emb_images, emb_textes)
+        scores = scores - scores.max(axis=1, keepdims=True)  # évite un débordement de exp
+        exp = np.exp(scores)
+        return exp / exp.sum(axis=1, keepdims=True)
     return (classer_zero_shot,)
 
 
@@ -307,7 +310,9 @@ def _(mo):
 
 @app.cell(hide_code=True)
 def _(mo):
-    prompts = mo.ui.text_area(value="helmet\ngloves\nvest\nboots\ngoggles", rows=5, full_width=True, label="Une phrase par classe")
+    # Formulation retenue après comparaison sur les vignettes de réglage (voir la réponse plus bas).
+    prompts = mo.ui.text_area(value="a hard hat\na pair of work gloves\na high-visibility safety vest\na pair of safety boots\na pair of safety goggles",
+                              rows=5, full_width=True, label="Une phrase par classe")
     prompts
     return (prompts,)
 
@@ -357,22 +362,58 @@ def _(accuracy_zero_shot, bouton_mesure, mo, tp):
     return
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** notez les formulations essayées et leur score. Laquelle marche le mieux ? Pourquoi la
-    formulation change-t-elle le résultat, alors que le modèle et les images sont identiques ?
-
-    | Formulation | Accuracy sur les vignettes de réglage |
-    |---|---|
-    | mots seuls, en anglais | |
-    | « a photo of a ... » | |
-    | descriptions précises | |
-    | en français | |
-
-    Formulation retenue : ... Accuracy sur les vignettes mises de côté : ... Diffère-t-elle de l'accuracy de
-    réglage ? Pour quelles raisons pourrait-elle en différer ?
+    **Question :** notez les formulations essayées et leur score. Laquelle marche le mieux ? Pourquoi la
+    formulation change-t-elle le résultat, alors que le modèle et les images sont identiques ? Accuracy de la
+    formulation retenue sur les vignettes mises de côté : diffère-t-elle de l'accuracy de réglage ? Pourquoi ?
     """)
+    return
+
+
+@app.cell
+def _(
+    classer_zero_shot,
+    clip_modele,
+    clip_tokeniseur,
+    emb_vignettes,
+    mo,
+    np,
+    tp,
+    y_vignettes,
+):
+    _formulations = {
+        "mots seuls, en anglais": ["helmet", "gloves", "vest", "boots", "goggles"],
+        "« a photo of a ... »": ["a photo of a helmet", "a photo of gloves", "a photo of a vest", "a photo of boots", "a photo of goggles"],
+        "descriptions précises": ["a hard hat", "a pair of work gloves", "a high-visibility safety vest", "a pair of safety boots", "a pair of safety goggles"],
+        "en français": ["un casque", "des gants", "un gilet", "des bottes", "des lunettes"],
+    }
+    _reglage = np.arange(len(y_vignettes)) % 2 == 0  # même découpage que plus haut
+    _justes = {}
+    for _nom, _phrases in _formulations.items():
+        _probas = classer_zero_shot(emb_vignettes, tp.encoder_textes(clip_modele, clip_tokeniseur, _phrases))
+        _justes[_nom] = _probas.argmax(axis=1) == y_vignettes
+    _acc = {n: float(j[_reglage].mean()) for n, j in _justes.items()}
+    _retenue = max(_acc, key=_acc.get)  # choix sur le réglage seulement
+    _mis_de_cote = float(_justes[_retenue][~_reglage].mean())
+    _lunettes = float(_justes[_retenue][_reglage & (y_vignettes == 4)].mean())
+    mo.vstack([
+        tp.tableau([{"formulation": n, "accuracy sur les vignettes de réglage": f"{a:.1%}"} for n, a in _acc.items()], mo),
+        mo.md(f"""
+    **Réponse :** les descriptions précises marchent le mieux ({_acc['descriptions précises']:.1%}), devant les mots
+    seuls ({_acc['mots seuls, en anglais']:.1%}). Seul le texte change, donc seul l'embedding de la classe change.
+    CLIP a appris sur des légendes de photos : une phrase proche d'une vraie légende tombe plus près des bonnes
+    images. Un mot seul est plus ambigu : « vest » est aussi un gilet de costume. Le français reste correct
+    ({_acc['en français']:.1%}) : ces mots courants apparaissent aussi dans les légendes du web. Les lunettes restent
+    la classe la plus difficile ({_lunettes:.0%} avec la formulation retenue).
+
+    Formulation retenue : **{_retenue}**. Accuracy sur les vignettes mises de côté : **{_mis_de_cote:.1%}**, contre
+    {_acc[_retenue]:.1%} au réglage. L'écart est faible. Deux raisons peuvent l'expliquer : le hasard
+    ({int(_reglage.sum())} vignettes par moitié seulement), et le choix lui-même. La formulation a été retenue parce
+    qu'elle était la meilleure sur le réglage : son score de réglage est donc un peu optimiste.
+    """),
+    ])
     return
 
 
@@ -436,8 +477,9 @@ def _(
     _ax.set_ylabel("accuracy")
     _ax.legend(fontsize=7)
     _fig.tight_layout()
+    courbes_fewshot = {"k": _ks, "clip": _clip, "classique": _classique}  # pour les réponses
     _fig
-    return
+    return (courbes_fewshot,)
 
 
 @app.cell(hide_code=True)
@@ -454,13 +496,21 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :**
+def _(accuracy_zero_shot, courbes_fewshot, mo):
+    _c = courbes_fewshot
+    _sonde, _classique = dict(zip(_c["k"], _c["clip"])), dict(zip(_c["k"], _c["classique"]))
+    _k_depasse = min((k for k, a in _sonde.items() if a > accuracy_zero_shot), default=None)
+    mo.md(f"""
+    **Réponse :**
 
-    1. ...
-    2. ...
-    3. ...
+    1. Oui, dès {_k_depasse} exemples par classe : {_sonde[_k_depasse]:.1%} contre {accuracy_zero_shot:.1%} en zéro-shot.
+       Avec un seul exemple, la sonde fait moins bien ({_sonde[1]:.1%}) : une image par classe ne suffit pas à
+       battre une bonne phrase.
+    2. La sonde linéaire est toujours loin devant. Avec 1 exemple : {_sonde[1]:.1%} contre {_classique[1]:.1%}.
+       Avec 20 : {_sonde[20]:.1%} contre {_classique[20]:.1%}. L'écart se réduit, de {100 * (_sonde[1] - _classique[1]):.0f}
+       à {100 * (_sonde[20] - _classique[20]):.0f} points, mais il reste grand.
+    3. Quand on n'a aucune image annotée : un nouveau produit, un nouveau type de défaut, ou des catégories qui
+       changent souvent. Par exemple, chercher dans une photothèque avec une phrase écrite le jour même.
     """)
     return
 
@@ -484,11 +534,11 @@ def _(mo):
 
 
 @app.cell
-def _(np, similarite_cosinus):
+def exercice_recherche(np, similarite_cosinus):
     def rechercher(emb_requete, emb_corpus, k=5):
         """Indices des k éléments du corpus les plus proches de la requête (similarité cosinus décroissante)."""
-        # TODO 3
-        raise NotImplementedError("À compléter")
+        similarites = similarite_cosinus(emb_requete[None, :], emb_corpus)[0]
+        return np.argsort(-similarites)[:k]
     return (rechercher,)
 
 
@@ -560,11 +610,11 @@ def _(mo):
 
 
 @app.cell
-def _(np):
+def exercice_precision(np):
     def precision_a_k(indices, pertinents, k):
         """Proportion d'images pertinentes parmi les k premiers résultats."""
-        # TODO 4
-        raise NotImplementedError("À compléter")
+        premiers = np.asarray(indices)[:k]
+        return float(np.asarray(pertinents)[premiers].mean())
     return (precision_a_k,)
 
 
@@ -596,15 +646,15 @@ def _(
         "a person wearing safety goggles": "goggles",
         "a person wearing work gloves": "gloves",
     }
-    _lignes = []
+    precision_requetes = []
     for _texte, _classe in _requetes.items():
         _pert = presence[:, tp.PPE_CLASSES.index(_classe)]
         _idx = rechercher(tp.encoder_textes(clip_modele, clip_tokeniseur, [_texte])[0], emb_corpus, k=10)
-        _lignes.append({"requête": _texte, "précision à 10": round(precision_a_k(_idx, _pert, 10), 2),
-                        "hasard (part du corpus concernée)": round(float(_pert.mean()), 2)})
+        precision_requetes.append({"requête": _texte, "précision à 10": round(precision_a_k(_idx, _pert, 10), 2),
+                                   "hasard (part du corpus concernée)": round(float(_pert.mean()), 2)})
     mo.vstack([mo.md("Une image est jugée pertinente si la classe correspondante y est annotée (annotations du TD 2)."),
-               tp.tableau(_lignes, mo)])
-    return
+               tp.tableau(precision_requetes, mo)])
+    return (precision_requetes,)
 
 
 @app.cell(hide_code=True)
@@ -658,13 +708,24 @@ def _(
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :** sur quoi chaque méthode s'appuie-t-elle pour juger que deux images se ressemblent ?
-    Laquelle retrouve le *contenu* (ce que font les personnes, ce qu'elles portent) ? Comparez la précision
-    des différentes requêtes : lesquelles réussissent, lesquelles échouent, et comment l'expliquez-vous ?
+def _(mo, precision_requetes):
+    _p = {r["requête"]: (r["précision à 10"], r["hasard (part du corpus concernée)"]) for r in precision_requetes}
+    _casque, _sans_casque = _p["a person wearing a safety helmet"], _p["a person without a helmet"]
+    _gilet, _lunettes = _p["a person wearing a high-visibility vest"], _p["a person wearing safety goggles"]
+    _gants = _p["a person wearing work gloves"]
+    mo.md(f"""
+    *Question : sur quoi chaque méthode s'appuie-t-elle ? Laquelle retrouve le contenu ? Quelles requêtes
+    réussissent ou échouent, et pourquoi ?*
 
-    ...
+    **Réponse :** les histogrammes ne comparent que les couleurs. Ils trouvent des images de mêmes teintes, quel
+    que soit leur contenu. CLIP compare ce que montre l'image : des personnes, leurs équipements, la scène. C'est
+    lui qui retrouve le contenu.
+
+    Précision à 10 (hasard entre parenthèses). Les objets grands et fréquents réussissent : casque {_casque[0]:.0%}
+    ({_casque[1]:.0%}), gilet {_gilet[0]:.0%} ({_gilet[1]:.0%}). Les petits objets font mieux que le hasard, mais moins
+    bien : gants {_gants[0]:.0%} ({_gants[1]:.0%}), lunettes {_lunettes[0]:.0%} ({_lunettes[1]:.0%}). La requête « without a
+    helmet » échoue : {_sans_casque[0]:.0%}, sous le hasard ({_sans_casque[1]:.0%}). CLIP comprend mal la négation :
+    la phrase reste proche de « helmet », et il remonte des images de casques.
     """)
     return
 
@@ -705,8 +766,9 @@ def _(mo):
 @app.function
 def bruiter(x0, t, alphas_cumules, bruit):
     """Saute directement à l'étape t du bruitage : x_t = racine(ac) x0 + racine(1 - ac) bruit."""
-    # TODO 5
-    raise NotImplementedError("À compléter")
+    # (lot,) -> (lot, 1) pour des points, (lot, 1, 1, 1) pour des images
+    ac = alphas_cumules[t].reshape(-1, *[1] * (x0.dim() - 1))
+    return ac.sqrt() * x0 + (1 - ac).sqrt() * bruit
 
 
 @app.cell(hide_code=True)
@@ -841,8 +903,10 @@ def _(mo):
 @app.function
 def etape_debruitage(x_t, t, bruit_predit, betas, alphas, alphas_cumules, z):
     """Calcule x_(t-1) à partir de x_t et du bruit prédit. z : bruit frais, ignoré quand t == 0."""
-    # TODO 6
-    raise NotImplementedError("À compléter")
+    moyenne = (x_t - betas[t] / (1 - alphas_cumules[t]).sqrt() * bruit_predit) / alphas[t].sqrt()
+    if t == 0:
+        return moyenne  # dernière étape : pas de bruit frais
+    return moyenne + betas[t].sqrt() * z
 
 
 @app.cell(hide_code=True)
@@ -892,14 +956,56 @@ def _(
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :** les points générés sont-ils des copies des points d'entraînement, ou de nouveaux points
-    qui suivent la même forme ? Que se passe-t-il si vous supprimez le bruit frais $z$ dans votre TODO 6
-    (essayez, puis remettez-le) ?
+def _(
+    alphas,
+    alphas_cumules,
+    betas,
+    debruiteur_2d,
+    mo,
+    ok_todo6,
+    plt,
+    points,
+    torch,
+    tp,
+):
+    tp.bloquer_si(not ok_todo6, mo, "Terminez le TODO 6 d'abord.")
 
-    ...
-    """)
+    def _generer(avec_z):
+        """Même génération que ci-dessus ; sans z, le bruit frais est remplacé par des zéros."""
+        torch.manual_seed(1)
+        x = torch.randn(2000, 2)
+        with torch.no_grad():
+            for t in range(len(betas) - 1, -1, -1):
+                z = torch.randn_like(x) if avec_z else torch.zeros_like(x)
+                x = etape_debruitage(x, t, debruiteur_2d(x, torch.full((len(x),), t)), betas, alphas, alphas_cumules, z)
+        return x
+
+    _avec, _sans = _generer(True), _generer(False)
+    # Distance de chaque point généré au point d'entraînement le plus proche.
+    _distance = torch.cdist(_avec, points).min(dim=1).values
+    _entre_points = torch.cdist(points, points).fill_diagonal_(float("inf")).min(dim=1).values.median()
+    _fig, _ax = plt.subplots(1, 2, figsize=(6.5, 3))
+    for _a, _p, _titre in zip(_ax, (_avec, _sans), ("avec le bruit frais z", "sans z")):
+        _a.scatter(_p[:, 0], _p[:, 1], s=1)
+        _a.set_title(_titre, fontsize=9)
+        _a.set_xlim(-3, 3)
+        _a.set_ylim(-3, 3)
+    _fig.tight_layout()
+    mo.vstack([
+        mo.md("*Question : copies des points d'entraînement, ou nouveaux points ? Que se passe-t-il sans le bruit frais z ?*"),
+        _fig,
+        mo.md(f"""
+    **Réponse :** ce sont de nouveaux points. Un point généré est en médiane à {_distance.median():.3f} du point
+    d'entraînement le plus proche, alors que deux points d'entraînement voisins sont à {_entre_points:.3f}. Seuls
+    {int((_distance < 1e-3).sum())} points sur 2000 tombent presque sur un point d'entraînement. Le modèle a appris
+    la forme, pas la liste des points.
+
+    Sans z, tous les points s'effondrent au centre : l'écart-type passe de {_avec.std(dim=0).mean():.2f} à
+    {_sans.std(dim=0).mean():.2f}. Chaque étape ne fait plus que retirer le bruit prédit : les points glissent vers
+    la zone la plus probable en moyenne, et la forme disparaît. Le bruit z garde la diversité. Il est remis dans
+    le TODO 6.
+    """),
+    ])
     return
 
 
@@ -973,14 +1079,65 @@ def _(
     return
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** comparez $g = 0$, $g = 2$ et $g = 5$ pour la même classe. Que gagne-t-on et que
+    **Question :** comparez $g = 0$, $g = 2$ et $g = 5$ pour la même classe. Que gagne-t-on et que
     perd-on quand $g$ augmente ? Les 12 images sont-elles identiques ? D'où vient leur diversité ?
-
-    ...
     """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    bouton_guidance = mo.ui.run_button(label="Comparer g = 0, 2 et 5 sur la classe basket")
+    bouton_guidance
+    return (bouton_guidance,)
+
+
+@app.cell
+def _(
+    alphas,
+    alphas_cumules,
+    betas,
+    bouton_guidance,
+    mo,
+    ok_todo6,
+    torch,
+    tp,
+):
+    tp.bloquer_si(not ok_todo6, mo, "Terminez le TODO 6 d'abord.")
+    mo.stop(not tp.lance(bouton_guidance), mo.md("Cliquez pour comparer (environ 30 secondes)."))
+    _unet = tp.charger_unet_fourni()
+    _basket = torch.full((12,), tp.FASHION_CLASSES.index("basket"))
+    _sans = torch.full((12,), 10)
+    _images, _diversite = [], {}
+    for _g in (0, 2, 5):
+        torch.manual_seed(0)  # même bruit de départ pour les trois valeurs de g
+        _x = torch.randn(12, 1, 32, 32)
+        with torch.no_grad():
+            for _t in range(len(betas) - 1, -1, -1):
+                _tt = torch.full((12,), _t)
+                _eps_sans = _unet(_x, _tt, _sans)
+                _eps = _eps_sans + _g * (_unet(_x, _tt, _basket) - _eps_sans)
+                _x = etape_debruitage(_x, _t, _eps, betas, alphas, alphas_cumules, torch.randn_like(_x))
+        _x = _x.clamp(-1, 1)
+        _diversite[_g] = float(_x.std(dim=0).mean())  # écart-type d'un pixel entre les 12 images, en moyenne
+        _images += [_i[0].numpy() for _i in _x]
+    mo.vstack([
+        tp.grille(_images, [f"g = {_g}" if _i == 0 else "" for _g in (0, 2, 5) for _i in range(12)],
+                  n_col=12, taille=1.0, cmap="gray"),
+        mo.md(f"""
+    **Réponse :** avec g = 0, la condition est ignorée : on obtient des vêtements au hasard (sacs, robes, hauts),
+    pas des baskets. Avec g = 2, les 12 images sont des baskets, encore variées. Avec g = 5, ce sont toujours des
+    baskets, mais elles se ressemblent davantage. La diversité (écart-type d'un pixel entre les 12 images) passe
+    de {_diversite[0]:.2f} à {_diversite[2]:.2f}, puis {_diversite[5]:.2f}. Augmenter g gagne en fidélité à la
+    condition, et perd en diversité.
+
+    Les 12 images ne sont pas identiques. Chacune part d'un bruit de départ différent, et reçoit un bruit frais z
+    différent à chaque étape.
+    """),
+    ])
     return
 
 
@@ -1011,18 +1168,21 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
+def _(mo, np, precision_requetes):
+    _precisions = [r["précision à 10"] for r in precision_requetes]
+    _hasard = [r["hasard (part du corpus concernée)"] for r in precision_requetes]
+    _pire = min(precision_requetes, key=lambda r: r["précision à 10"])
+    mo.md(f"""
     | Rubrique | Votre réponse |
     |---|---|
     | Problème métier | Retrouver dans une banque d'images de chantier les situations décrites par un responsable sécurité |
-    | Baseline classique et son score | ... |
-    | Modèle retenu et pourquoi | ... |
-    | Métrique principale et score obtenu | ... |
-    | Coût (annotation, entraînement, inférence, matériel) | ... |
-    | Principaux cas d'échec | ... |
-    | Le foundation model est-il justifié ici ? | ... |
-    | Déployable en l'état ? Sinon, que manque-t-il ? | ... |
+    | Baseline classique et son score | Aucune méthode classique ne cherche à partir d'une phrase sans mots-clés saisis à la main. Référence : le hasard, de {min(_hasard):.0%} à {max(_hasard):.0%} de précision à 10 selon la requête. Par l'image, les histogrammes de couleur ne voient pas le contenu. |
+    | Modèle retenu et pourquoi | CLIP ViT-B/32 en zéro-shot : aucune annotation, et n'importe quelle phrase devient une requête. |
+    | Métrique principale et score obtenu | Précision à 10 : {np.mean(_precisions):.0%} en moyenne sur 5 requêtes, de {min(_precisions):.0%} à {max(_precisions):.0%}. |
+    | Coût (annotation, entraînement, inférence, matériel) | Aucune annotation, aucun entraînement. Le corpus est encodé une seule fois ; une requête coûte ensuite un encodage de texte et un produit matriciel. Un CPU suffit (modèle de 600 Mo). |
+    | Principaux cas d'échec | La négation (« {_pire['requête']} » : {_pire['précision à 10']:.0%}), les petits objets (gants, lunettes). |
+    | Le foundation model est-il justifié ici ? | Oui. Sans lui, il faudrait décrire chaque image à la main avec des mots-clés. |
+    | Déployable en l'état ? Sinon, que manque-t-il ? | Non. Il faut évaluer sur la vraie banque d'images, avec plus de requêtes. Il faut traiter les absences d'équipement autrement, par exemple avec le détecteur du TD 2. Il faut aussi une validation humaine des résultats, et respecter le droit à l'image des personnes photographiées. |
     """)
     return
 
@@ -1035,17 +1195,37 @@ def _(mo):
     return
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** comparez le YOLO fine-tuné du TD 2 et CLIP utilisé aujourd'hui, selon trois critères :
+    **Question :** comparez le YOLO fine-tuné du TD 2 et CLIP utilisé aujourd'hui, selon trois critères :
     le nombre d'images annotées nécessaires, le temps de calcul avant d'obtenir un premier résultat, et la
     qualité du résultat. Attention : les deux ne résolvent pas le même problème. Le YOLO localise 11 classes dans
     l'image entière ; CLIP nomme ici, parmi 5 classes, un objet déjà découpé. Dites ce qui se compare directement
     et ce qui ne se compare pas. Dans quel cas partiriez-vous d'un foundation model, dans quel cas d'un modèle
     spécialisé ?
+    """)
+    return
 
-    ...
+
+@app.cell
+def _(accuracy_zero_shot, courbes_fewshot, mo):
+    _sonde_2 = dict(zip(courbes_fewshot["k"], courbes_fewshot["clip"]))[2]
+    mo.md(f"""
+    **Réponse :**
+
+    - **Images annotées.** Le YOLO du TD 2 a demandé 700 images annotées. CLIP n'en demande aucune en zéro-shot
+      ({accuracy_zero_shot:.1%} sur les vignettes mises de côté), ou 2 par classe avec une sonde linéaire ({_sonde_2:.1%}).
+      Cela se compare directement.
+    - **Temps avant un premier résultat.** Environ 50 minutes de fine-tuning sur CPU pour le YOLO fourni. Pour
+      CLIP : quelques secondes d'encodage, puis une phrase par classe. Cela se compare aussi.
+    - **Qualité.** Elle ne se compare pas. YOLO trouve et localise les objets dans l'image entière, et se mesure en
+      mAP. CLIP nomme un objet déjà découpé, parmi 5 classes, et se mesure en accuracy. Ici, quelqu'un a déjà fait
+      le travail de localisation : les boîtes annotées.
+    - **Mon choix.** Je pars d'un foundation model quand les annotations manquent, quand les classes changent
+      souvent, ou pour un premier prototype (recherche, tri d'images). Je pars d'un modèle spécialisé quand il faut
+      localiser précisément, tourner vite sur un petit matériel, ou garantir une fiabilité mesurée sur une tâche
+      fixe, comme la sécurité sur un chantier.
     """)
     return
 
@@ -1099,18 +1279,18 @@ def _(
     _e_req = tp.encoder_images(clip_modele, clip_pretraitement, _req)
     _h_hist = np.stack([tp.descripteur_pixels(tp.Image.open(p)) for p in _hist])
     _h_req = np.stack([tp.descripteur_pixels(tp.Image.open(p)) for p in _req])
-    _lignes = []
+    precision_neu = []
     for _k, _nom in enumerate(_noms):
         _sel = np.flatnonzero(np.asarray(_y_req) == _k)
         _pert = np.asarray(_y_hist) == _k
-        _lignes.append({
+        precision_neu.append({
             "type de défaut": _nom,
             "précision à 5, CLIP": round(float(np.mean([precision_a_k(rechercher(_e_req[i], _e_hist, 5), _pert, 5) for i in _sel])), 2),
             "précision à 5, classique (pixels + histogrammes)": round(float(np.mean([precision_a_k(rechercher(_h_req[i], _h_hist, 5), _pert, 5) for i in _sel])), 2),
         })
     mo.vstack([mo.md("Historique : 60 images par type. Requêtes : 10 images par type. Une réponse est pertinente si elle montre le même type de défaut."),
-               tp.tableau(_lignes, mo)])
-    return
+               tp.tableau(precision_neu, mo)])
+    return (precision_neu,)
 
 
 @app.cell(hide_code=True)

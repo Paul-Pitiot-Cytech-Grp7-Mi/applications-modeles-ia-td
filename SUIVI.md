@@ -54,8 +54,8 @@ ne disposent que d'un modèle générique et restent hors de ce périmètre.
 
 ## Limites et reprise
 
-Les TD 2 et 3 sont traités (voir la dernière section) ; le sujet du projet et la brique 2 restent à traiter,
-et les TD 4 à 6 ne sont pas encore publiés.
+Les TD 2, 3, 4 et 5a sont traités (voir les dernières sections) ; le TD 5b, le sujet du projet et la brique 2
+restent à traiter, et le TD 6 n'est pas encore publié.
 Les options « pour aller plus loin » du TP 1 sont facultatives et ne sont pas incluses.
 Les données, caches et checkpoints restent disponibles localement dans les dossiers ignorés par Git.
 Les exports HTML réels sont versionnables ; les commandes de reproduction figurent dans les README.
@@ -128,3 +128,40 @@ Les exports HTML réels sont versionnables ; les commandes de reproduction figur
   message de l'étape 11 (l'export du TP 1 en contient déjà un).
 - `sorties/tp3_autoencodeur_provisoire_sans_duree.pt` : premier entraînement de l'autoencodeur, mis de côté
   parce qu'il n'enregistrait pas sa durée ; non utilisé.
+
+## TD 4 et TD 5a (23 novembre 2026, branche locale `tp4-tp5a`)
+
+État initial : fusion de `prof/main` (commit `5af190b` : TD 4, TD 5a, TD 5b, diapositives). Un seul conflit,
+dans `tp2_detection.py` (cellule de segmentation) : ma version est gardée. `outils/`, les tests fournis,
+`pyproject.toml` et `uv.lock` ne sont pas modifiés.
+
+### Critères de réussite
+
+- [x] TD 4 : TODO 1 à 6 (cosinus, zéro-shot, recherche, précision à k, bruitage, débruitage) ; les 22 contrôles fournis passent.
+- [x] TD 4 : réponses, fiche et bilan calculés à partir des mesures ; formulation choisie sur le réglage, mesurée une fois.
+- [x] TD 5a : TODO 1 à 3 (normalisation, couche GCN, recommandation) ; les 11 contrôles fournis passent.
+- [x] TD 5a : réponses et fiche calculées à partir des mesures.
+- [x] Exports réels `__marimo__/tp4_foundation_models.html` et `__marimo__/tp5a_graphes.html` sans erreur.
+- [ ] TD 5b (renforcement) : pas encore traité.
+
+### Données
+
+- Construction-PPE : nouvelle version (700 / 100 / 200 images, 12 classes), préparée par `tp.preparer_construction_ppe()`.
+  L'ancienne copie du TD 2 est déplacée dans `donnees/construction-ppe-ancienne-td2/`, sans modification.
+- CLIP ViT-B/32 (LAION-400M) téléchargé dans `modeles/` ; Cora téléchargé dans `donnees/cora/`.
+- Étape 8 du TD 4 (piste A) : NEU local, 60 images par type en historique, 10 en requête.
+
+### Commandes exécutées
+
+- `uv run --locked python -m unittest discover -s tests -v` : 46 tests réussis (dont `tests/test_tp4.py` et `tests/test_tp5a.py`).
+- `uv run --locked marimo check --strict tp4_foundation_models.py tp5a_graphes.py` : réussi.
+- Exports réels avec `TP_AUTO=1`, puis `scripts/verifier_exports.py` : aucune erreur.
+- Matériel : Apple M1, 16 Go, CPU.
+
+### Limites
+
+- Une seule graine pour la plupart des mesures ; 3 essais seulement par modèle au TD 5a.
+- Au TD 4, la précision à 10 repose sur 5 requêtes et sur les annotations du TD 2 : une image est pertinente si
+  la classe y est annotée, même pour une seule personne.
+- Le TD 2 a été fait sur l'ancienne version de Construction-PPE. Le code fusionné et le modèle fourni attendent
+  la nouvelle : ses résultats ne sont pas recalculés.
