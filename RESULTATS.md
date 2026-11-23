@@ -100,6 +100,72 @@ peuvent rester corrélées même en l'absence de doublons exacts.
 
 Le rendu complet est dans [l'export HTML de la brique 1](projet/__marimo__/brique1_classification.html).
 
+## TP 2 — Détection sur Construction-PPE
+
+Mesures du 9 novembre 2026, Ultralytics 8.4.175 sur CPU (Apple M1). Données : version du TD de
+Construction-PPE (1 132 / 143 / 141 images, 11 classes), dont la provenance est détaillée dans [SUIVI.md](SUIVI.md).
+Les cinq TODO (IoU, NMS, boîtes d'un masque, évaluation, courbe des seuils) passent les 31 contrôles fournis.
+
+| Modèle, sur la validation | mAP@0.5 | mAP@0.5:0.95 |
+|---|---:|---:|
+| Fine-tuning court : 30 % des images, 2 époques, 320 px, 47 s | 0,298 | 0,134 |
+| YOLOv8n fourni : 20 époques, 416 px | 0,569 | 0,278 |
+
+Sur la validation, le modèle fourni détecte bien `Person` (AP@0.5 0,887), `vest` (0,846) et `helmet` (0,812),
+mais mal les absences : `no_helmet` 0,400, `no_gloves` 0,169, `no_goggle` 0,161, `no_boots` 0,046.
+La baseline couleur (HSV, réglages par défaut issus d'une recherche en grille sur la validation) obtient
+20,7 % de précision et 11,4 % de rappel sur les casques de la validation.
+
+Les seuils sont fixés sur la validation avant la mesure finale : `no_helmet` au seuil de coût minimal avec
+l'hypothèse « un oubli coûte 10 fausses alertes » (0,15), `helmet` au meilleur F1 (0,50).
+
+| Méthode, test réservé | Classe | Seuil | Précision | Rappel | Objets |
+|---|---|---:|---:|---:|---:|
+| YOLOv8n fourni | `no_helmet` | 0,15 | 24 % | **30 %** [16 % ; 44 %] | 40 |
+| YOLOv8n fourni | `helmet` | 0,50 | 94 % | 86 % | 192 |
+| Baseline couleur | `helmet` | — | 11 % | 7 % | 192 |
+
+Sur la validation, `no_helmet` donnait 38 % de précision et 53 % de rappel au même seuil : la baisse au test est
+importante, mais 45 et 40 objets laissent des intervalles larges. Plusieurs oublis sont des boîtes posées sur la
+bonne tête mais trop décalées (IoU < 0,5). Inférence : environ 25 ms par image à 416 px sur CPU. Le modèle
+n'est pas déployable en l'état pour l'alerte « sans casque ». L'étape 11 (NEU-DET en détection) n'a pas été
+exécutée : la copie locale de NEU-DET n'a pas d'annotations `.xml`.
+
+Le rendu complet est dans [l'export HTML du TP 2](__marimo__/tp2_detection.html).
+
+## TP 3 — Séries temporelles ETTh1 et SKAB
+
+Découpage chronologique 12 / 4 / 4 mois, normalisation avec les statistiques de l'entraînement, fenêtres de
+96 heures pour prévoir 24 heures, graine 0, réseaux entraînés 6 époques sur MPS.
+Les huit TODO passent les 29 contrôles fournis.
+
+| Prévision de OT, test | MAE (°C) | Paramètres | Entraînement |
+|---|---:|---:|---:|
+| Régression linéaire Ridge (α = 10) | **1,146** | 2 328 | < 0,01 s |
+| PatchTST, normalisation par fenêtre | 1,191 | 85 656 | 7,4 s |
+| TCN, normalisation par fenêtre | 1,192 | 28 920 | 6,9 s |
+| LSTM, normalisation par fenêtre | 1,198 | 18 712 | 9,2 s |
+| Naïve (dernière valeur) | 1,269 | 0 | — |
+| TCN, sans normalisation | 1,437 | 28 920 | 9,8 s |
+| Saisonnière (24 h plus tôt) | 1,541 | 0 | — |
+| LSTM, sans normalisation | 1,770 | 18 712 | 11,8 s |
+| PatchTST, sans normalisation | 2,298 | 85 656 | 10,1 s |
+
+Le test (hiver 2017-2018, 4,8 °C en moyenne) est bien plus froid que l'entraînement (17,1 °C) : la normalisation
+par fenêtre compte plus que l'architecture, et la Ridge reste la meilleure.
+
+Détection d'anomalies injectées (237 fenêtres de test de 48 heures, dont 60 anormales) : précision moyenne de
+0,572 pour l'autoencodeur, 0,445 pour l'ACP et 0,307 pour l'Isolation Forest (hasard : 0,253). Avec l'hypothèse
+« une panne coûte 50 déplacements », le seuil retenu sur la validation est le centile 19 de ses scores ; au test,
+il donne 154 fausses alertes et 2 fenêtres anormales manquées. Un seuil limité à deux alertes par semaine n'en
+déclenche que 0,8 par semaine au test : les scores n'ont pas la même queue de distribution sur les deux périodes.
+Le capteur figé est l'anomalie la plus discrète.
+
+Brique SKAB (`valve1`, étape 9 fournie) : l'autoencodeur obtient la meilleure précision moyenne avec les deux
+protocoles (0,755 avec l'enregistrement sans anomalie, 0,946 avec le début de chaque expérience).
+
+Le rendu complet est dans [l'export HTML du TP 3](__marimo__/tp3_series_temporelles.html).
+
 ## Vérifications et limites
 
 Les tests fournis sont inchangés. Les tests de régression couvrent notamment les données grises/RGBA,
@@ -113,8 +179,8 @@ Les exports réels et synthétiques ne contiennent aucune erreur de cellule. Les
 contrôlés contre le corps exécuté du code source, en tenant compte de la sérialisation de marimo.
 Les commandes exactes de tests, compilation et contrôle sont consignées dans [SUIVI.md](SUIVI.md).
 
-Les TD 2 et 3 et le sujet du projet ont été récupérés le 9 novembre 2026 et ne sont pas encore traités ;
-les TD 4 à 6 ne sont pas encore publiés. Les extensions explicitement facultatives de l'étape 11
+Les TD 2 et 3 sont traités ci-dessus ; le sujet du projet et la brique 2 restent à traiter,
+et les TD 4 à 6 ne sont pas encore publiés. Les extensions explicitement facultatives de l'étape 11
 (fine-tuning DeiT et augmentations renforcées) ne font pas partie de ce périmètre.
 Les deux livrables restent des prototypes pédagogiques : une mise en service nécessiterait notamment
 des données indépendantes, une politique de rejet et des critères métier. Aucun envoi distant n'a été réalisé.

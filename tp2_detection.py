@@ -241,8 +241,16 @@ def _(mo):
 @app.function
 def iou(boite_a, boite_b):
     """IoU entre deux boîtes [x1, y1, x2, y2]. Renvoie un float dans [0, 1]."""
-    # TODO 1
-    raise NotImplementedError("À compléter")
+    # Intersection : coin haut-gauche = max des x1 et des y1, coin bas-droit = min des x2 et des y2.
+    x1, y1 = max(boite_a[0], boite_b[0]), max(boite_a[1], boite_b[1])
+    x2, y2 = min(boite_a[2], boite_b[2]), min(boite_a[3], boite_b[3])
+    # Une largeur ou une hauteur négative signifie que les boîtes ne se recouvrent pas : on la ramène à 0.
+    intersection = max(0, x2 - x1) * max(0, y2 - y1)
+    aire_a = (boite_a[2] - boite_a[0]) * (boite_a[3] - boite_a[1])
+    aire_b = (boite_b[2] - boite_b[0]) * (boite_b[3] - boite_b[1])
+    union = aire_a + aire_b - intersection
+    # Union nulle seulement pour deux boîtes sans surface : on renvoie 0 au lieu de diviser par 0.
+    return float(intersection / union) if union > 0 else 0.0
 
 
 @app.cell(hide_code=True)
@@ -274,11 +282,18 @@ def _(mo):
 
 
 @app.cell
-def _(np):
+def exercice_nms(np):
     def nms(boites, scores, seuil_iou):
         """Non-Maximum Suppression. Renvoie la liste des indices conservés, par score décroissant."""
-        # TODO 2
-        raise NotImplementedError("À compléter")
+        # np.argsort trie par ordre croissant : trier -scores met la meilleure boîte en tête.
+        restants = [int(i) for i in np.argsort(-np.asarray(scores), kind="stable")]
+        conserves = []
+        while restants:
+            meilleure = restants.pop(0)  # retirée de la liste, même si seuil_iou vaut 1
+            conserves.append(meilleure)
+            # On supprime les boîtes qui recouvrent trop la boîte gardée (IoU strictement au-dessus du seuil).
+            restants = [i for i in restants if iou(boites[meilleure], boites[i]) <= seuil_iou]
+        return conserves
     return (nms,)
 
 
@@ -346,30 +361,31 @@ def _(images_test, images_train, images_val, mo, np, plt, tp):
     for _p in _choix:
         _b, _c = tp.lire_annotations(_p)
         _imgs.append(tp.dessiner_boites(tp.Image.open(_p), _b, _c, tp.PPE_CLASSES))
-    _comptes = np.zeros(len(tp.PPE_CLASSES), int)
+    comptes_classes = np.zeros(len(tp.PPE_CLASSES), int)
     for _p in images_train:
         _, _c = tp.lire_annotations(_p)
-        np.add.at(_comptes, _c, 1)
+        np.add.at(comptes_classes, _c, 1)
     _tailles = [[] for _ in tp.PPE_CLASSES]   # aire de chaque boîte, en % de l'image
     for _p in images_train:
         _b, _c = tp.lire_annotations(_p)
         _w, _h = tp.Image.open(_p).size
         for _bb, _cc in zip(_b, _c):
             _tailles[_cc].append(100 * (_bb[2] - _bb[0]) * (_bb[3] - _bb[1]) / (_w * _h))
+    tailles_medianes = [float(np.median(_x)) if _x else 0.0 for _x in _tailles]
     _fig, (_ax, _ax2) = plt.subplots(1, 2, figsize=(10, 2.8))
-    _ax.bar(tp.PPE_CLASSES, _comptes, color="tab:blue")
+    _ax.bar(tp.PPE_CLASSES, comptes_classes, color="tab:blue")
     _ax.set_title("Nombre de boîtes par classe (entraînement)", fontsize=9)
-    _ax2.bar(tp.PPE_CLASSES, [float(np.median(_x)) if _x else 0 for _x in _tailles], color="tab:green")
+    _ax2.bar(tp.PPE_CLASSES, tailles_medianes, color="tab:green")
     _ax2.set_title("Taille médiane d'une boîte (% de la surface de l'image)", fontsize=9)
     for _a in (_ax, _ax2):
         _a.tick_params(axis="x", rotation=45, labelsize=8)
     _fig.tight_layout()
     mo.vstack([
         mo.md(f"**{len(images_train)}** images d'entraînement, **{len(images_val)}** de validation, **{len(images_test)}** de test, "
-              f"**{_comptes.sum()}** boîtes annotées en entraînement."),
+              f"**{comptes_classes.sum()}** boîtes annotées en entraînement."),
         tp.grille(_imgs, n_col=3, taille=3.4), _fig,
     ])
-    return
+    return comptes_classes, tailles_medianes
 
 
 @app.cell(hide_code=True)
@@ -382,9 +398,24 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :** ...
+def _(comptes_classes, mo, tailles_medianes, tp):
+    _noms = tp.PPE_CLASSES
+    _rare, _frequente = int(comptes_classes.argmin()), int(comptes_classes.argmax())
+    _petite = min(range(len(_noms)), key=lambda i: tailles_medianes[i])
+    _n_absences = sum(int(comptes_classes[_noms.index(n)]) for n in ("no_helmet", "no_goggle", "no_gloves", "no_boots"))
+    _casque, _sans_casque = _noms.index("helmet"), _noms.index("no_helmet")
+    mo.md(f"""
+    **Réponse :** non. En entraînement, `{_noms[_frequente]}` compte {comptes_classes[_frequente]} boîtes et
+    `{_noms[_rare]}` seulement {comptes_classes[_rare]}, soit environ {comptes_classes[_frequente] / comptes_classes[_rare]:.0f}
+    fois moins. Les quatre classes d'absence réunies représentent {_n_absences} boîtes sur {comptes_classes.sum()}
+    ({_n_absences / comptes_classes.sum():.0%}), et `no_helmet` en a {comptes_classes[_sans_casque]} contre
+    {comptes_classes[_casque]} pour `helmet`.
+
+    `{_noms[_rare]}` risque d'être la plus mal détectée : très peu d'exemples et de petites boîtes (taille médiane
+    {tailles_medianes[_rare]:.1f} % de l'image ; la plus petite est celle de `{_noms[_petite]}`, {tailles_medianes[_petite]:.1f} %).
+    C'est embêtant pour un système de sécurité, car ce sont justement les classes d'absence qui déclenchent une alerte :
+    un modèle qui les apprend mal laisse passer les situations dangereuses, même si son score moyen paraît bon grâce
+    aux classes fréquentes.
     """)
     return
 
@@ -412,10 +443,12 @@ def _(mo):
 def _(images_val, mo, seuil_coco, time, tp):
     yolo_coco = tp.charger_yolo("yolov8n.pt")
     _imgs, _titres, _vus = [], [], set()
+    temps_yolo_ms = []  # temps par image, lecture comprise ; le premier inclut le démarrage du modèle
     for _p in images_val[:3]:
         _t = time.perf_counter()
         _r = yolo_coco.predict(str(_p), conf=seuil_coco.value, imgsz=416, verbose=False)[0]
         _ms = (time.perf_counter() - _t) * 1000
+        temps_yolo_ms.append(_ms)
         _noms = [yolo_coco.names[int(c)] for c in _r.boxes.cls]
         _vus.update(_noms)
         _imgs.append(tp.dessiner_boites(tp.Image.open(_p), _r.boxes.xyxy.numpy(), _r.boxes.cls.numpy().astype(int),
@@ -423,7 +456,7 @@ def _(images_val, mo, seuil_coco, time, tp):
         _titres.append(f"{len(_noms)} boîtes, {_ms:.0f} ms")
     mo.vstack([tp.grille(_imgs, _titres, n_col=3, taille=3.4),
                mo.md("Classes COCO détectées : " + ", ".join(sorted(_vus)) if _vus else "Aucune détection.")])
-    return (yolo_coco,)
+    return temps_yolo_ms, yolo_coco
 
 
 @app.cell(hide_code=True)
@@ -491,11 +524,18 @@ def _(mo):
 
 
 @app.cell
-def _(cv2, np):
+def exercice_boites_masque(cv2, np):
     def boites_depuis_masque(masque, aire_min):
         """Une boîte [x1, y1, x2, y2] par composante connexe d'au moins aire_min pixels."""
-        # TODO 3
-        raise NotImplementedError("À compléter")
+        # 8-connexité par défaut : deux pixels voisins en diagonale font partie de la même région.
+        _, _, stats, _ = cv2.connectedComponentsWithStats(np.asarray(masque).astype(np.uint8))
+        boites = []
+        for x, y, largeur, hauteur, aire in stats[1:]:  # la ligne 0 décrit le fond
+            # `aire` compte les pixels de la région, pas la surface de sa boîte.
+            if aire >= aire_min:
+                # Second coin exclu, comme dans la tranche masque[y1:y2, x1:x2].
+                boites.append([int(x), int(y), int(x + largeur), int(y + hauteur)])
+        return boites
     return (boites_depuis_masque,)
 
 
@@ -530,8 +570,27 @@ def _(mo):
 @app.function
 def evaluer_detections(predictions, verites, seuil_iou=0.5):
     """predictions : liste de (boite, score) ; verites : liste de boîtes. Renvoie tp, fp, fn, precision, rappel."""
-    # TODO 4
-    raise NotImplementedError("À compléter")
+    # Les prédictions les plus sûres choisissent leur vérité en premier : le résultat ne dépend pas de l'ordre fourni.
+    par_score = sorted(predictions, key=lambda prediction: prediction[1], reverse=True)
+    deja_associee = [False] * len(verites)
+    vrais_positifs, faux_positifs = 0, 0
+    for boite, _score in par_score:
+        # Vérité libre la mieux recouverte par cette prédiction.
+        meilleure_iou, meilleure_verite = 0.0, None
+        for k, verite in enumerate(verites):
+            recouvrement = iou(boite, verite)
+            if not deja_associee[k] and recouvrement > meilleure_iou:
+                meilleure_iou, meilleure_verite = recouvrement, k
+        if meilleure_verite is not None and meilleure_iou >= seuil_iou:
+            deja_associee[meilleure_verite] = True  # une vérité ne compte qu'une seule fois
+            vrais_positifs += 1
+        else:
+            faux_positifs += 1  # doublon, boîte mal placée ou fausse alerte
+    faux_negatifs = len(verites) - vrais_positifs  # vérités jamais associées : les oublis
+    n_predictions, n_verites = vrais_positifs + faux_positifs, vrais_positifs + faux_negatifs
+    return {"tp": vrais_positifs, "fp": faux_positifs, "fn": faux_negatifs,
+            "precision": vrais_positifs / n_predictions if n_predictions else 0.0,
+            "rappel": vrais_positifs / n_verites if n_verites else 0.0}
 
 
 @app.cell(hide_code=True)
@@ -670,12 +729,24 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :**
+def _(mo, score_baseline):
+    mo.stop(score_baseline is None, mo.md("**Réponse :** cliquez d'abord sur « Évaluer la baseline » : la réponse s'appuie sur ce score."))
+    mo.md(f"""
+    **Réponse :**
 
-    1. ...
-    2. ...
+    1. Sur la validation, la baseline trouve {score_baseline['tp']} casques sur {score_baseline['tp'] + score_baseline['fn']}
+       (rappel {score_baseline['rappel']:.0%}) et produit {score_baseline['fp']} fausses alertes (précision
+       {score_baseline['precision']:.0%}) : les oublis et les fausses alertes sont tous les deux nombreux. Avec les réglages
+       par défaut, sur l'image d'exemple (n° 10), le masque garde bien une partie du casque orange, mais cette région
+       ne fait que 1 368 pixels et l'aire minimale de 1 800 pixels l'élimine. Le masque garde aussi la tenue orange et le
+       bord d'un poteau, et les casques rouge et noir de l'arrière-plan sont hors de la plage de teinte. Sur les images
+       qui ont le plus de fausses alertes (n° 50, 59, 61, 85, 89 et 90 avec le curseur), les boîtes tombent sur des
+       gilets orange ou jaunes, de la peau, des panneaux de bois ou des objets orange : ils ont la couleur d'un casque.
+       Les casques blancs ne sont pas cherchés, et une boîte qui ne couvre qu'une moitié de casque n'atteint pas
+       l'IoU de 0,5.
+    2. Non. Une absence de casque n'a pas de couleur : il faudrait d'abord trouver la tête de chaque personne, puis
+       vérifier qu'elle ne porte rien. Une règle de couleur ne sait faire ni l'un ni l'autre ; il faut un modèle qui a
+       appris à quoi ressemble une tête nue.
     """)
     return
 
@@ -727,7 +798,8 @@ def _(
 ):
     _dossier = tp.SORTIES / "yolo" / "court"
     _poids = _dossier / "weights" / "best.pt"
-    if tp.lance(bouton_yolo):
+    # En exécution automatique (export), on recharge le modèle déjà entraîné au lieu de refaire l'entraînement.
+    if tp.lance(bouton_yolo) and not (tp.AUTO and _poids.exists()):
         _modele = tp.charger_yolo("yolov8n.pt")
         with tp.Chrono() as _c, mo.status.progress_bar(total=cfg_epoques.value, title="Fine-tuning YOLO") as _barre:
             _modele.add_callback("on_fit_epoch_end", lambda _tr: _barre.update())
@@ -791,15 +863,70 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :**
+def _(
+    cfg_epoques,
+    cfg_fraction,
+    cfg_resolution,
+    comptes_classes,
+    duree_court,
+    mo,
+    resultats_val,
+    tailles_medianes,
+    torch,
+    tp,
+):
+    _r = resultats_val["fourni : 20 époques, 416 px"]
+    _classes = [{"nom": tp.PPE_CLASSES[int(c)], "ap50": float(_r.box.ap50[k]), "ap": float(_r.box.ap[k]),
+                 "boites": int(comptes_classes[int(c)]), "taille": tailles_medianes[int(c)]}
+                for k, c in enumerate(_r.box.ap_class_index)]
 
-    1. ...
-    2. ...
-    3. ...
+    def _decrire(classe):
+        """`nom` (AP@0.5 ; boîtes d'entraînement, taille médiane en % de l'image)."""
+        return f"`{classe['nom']}` ({classe['ap50']:.2f} ; {classe['boites']} boîtes, {classe['taille']:.1f} %)"
+
+    _par_ap = sorted(_classes, key=lambda c: c["ap50"], reverse=True)
+    # Perte relative quand on exige un placement précis : 1 - AP@0.5:0.95 / AP@0.5.
+    _par_perte = sorted(_classes, key=lambda c: 1 - c["ap"] / c["ap50"] if c["ap50"] else 0.0, reverse=True)
+    _par_ecart = sorted(_classes, key=lambda c: c["ap50"] - c["ap"], reverse=True)
+    _lunettes = next(c for c in _classes if c["nom"] == "goggles")
+    # Règle de l'énoncé : temps proportionnel au nombre d'images, au nombre d'époques et au carré de la résolution.
+    _facteur = (1 / cfg_fraction.value) * (20 / cfg_epoques.value) * (416 / int(cfg_resolution.value)) ** 2
+    duree_estimee_fourni = duree_court * _facteur
+    # YOLOv8m : 79 GFLOPs contre 8,7 pour YOLOv8n ; 100 époques à 640 px, les valeurs par défaut d'Ultralytics.
+    _duree_gros = duree_estimee_fourni * (79 / 8.7) * (100 / 20) * (640 / 416) ** 2
+    _materiel = "le GPU" if torch.cuda.is_available() else "le CPU"  # Ultralytics n'utilise pas MPS sans le demander
+    if duree_court == duree_court:  # faux seulement pour NaN, quand le fine-tuning court n'a pas été lancé
+        _reponse_3 = (f"Mon fine-tuning court a pris {duree_court:.0f} s ({cfg_fraction.value:.0%} des images, "
+                      f"{cfg_epoques.value} époques, {cfg_resolution.value} px, sur {_materiel}). Le modèle fourni représente "
+                      f"{_facteur:.0f} fois plus de calcul, soit environ **{duree_estimee_fourni / 60:.0f} minutes** sur ce poste. "
+                      "L'énoncé annonce 1 h 41 sur CPU : l'extrapolation ne donne qu'un ordre de grandeur (la validation à chaque "
+                      "époque et le chargement des images ne suivent pas exactement cette règle). Pour un projet réel, un "
+                      f"YOLOv8m entraîné 100 époques à 640 px demanderait environ {_duree_gros / 3600:.0f} heures de ce CPU : "
+                      "il faut un GPU, ou se limiter au plus petit modèle et à peu d'époques.")
+    else:
+        _reponse_3 = "Lancez le fine-tuning court : l'estimation part de sa durée mesurée."
+    mo.md(f"""
+    **Réponse :** (AP@0.5 du modèle fourni sur la validation ; entre parenthèses, nombre de boîtes d'entraînement
+    et taille médiane)
+
+    1. Les mieux détectées : {", ".join(_decrire(c) for c in _par_ap[:3])}. Les moins bien détectées :
+       {", ".join(_decrire(c) for c in _par_ap[-3:])}. Les classes fréquentes et grandes sont les plus faciles. Les
+       absences sont rares et petites, et ne diffèrent d'un objet présent que par un détail (une main nue, des yeux sans
+       lunettes). Le nombre d'exemples n'explique pas tout : {_decrire(_lunettes)} reste bien détectée malgré peu de boîtes,
+       car un objet visible est plus facile à reconnaître que son absence.
+    2. Le mAP@0.5:0.95 moyenne dix AP calculés avec des seuils d'IoU de plus en plus exigeants. Le premier, 0,5, est le
+       plus permissif : en relevant le seuil, une détection peut seulement perdre son statut de vrai positif, donc l'AP ne
+       peut que baisser, et la moyenne reste inférieure ou égale au premier terme. La perte relative la plus forte touche
+       {", ".join(f"`{c['nom']}` (−{1 - c['ap'] / c['ap50']:.0%}, {c['taille']:.1f} %)" for c in _par_perte[:3])} ; la plus faible,
+       {", ".join(f"`{c['nom']}` (−{1 - c['ap'] / c['ap50']:.0%}, {c['taille']:.1f} %)" for c in _par_perte[-2:])}. Sur une petite boîte,
+       quelques pixels de décalage suffisent à faire passer l'IoU sous les seuils élevés. Les absences cumulent de petites
+       boîtes et un AP@0.5 faible : leurs rares détections correctes sont souvent approximatives. La taille n'explique
+       pas tout, comme le montrent les tailles entre parenthèses. En écart absolu, ce sont
+       {", ".join(f"`{c['nom']}` ({c['ap50'] - c['ap']:.2f})" for c in _par_ecart[:2])} qui perdent le plus : leur AP@0.5 est élevé,
+       il y a donc davantage à perdre.
+    3. {_reponse_3}
     """)
-    return
+    return (duree_estimee_fourni,)
 
 
 @app.cell(hide_code=True)
@@ -837,8 +964,29 @@ def _(mo):
 @app.function
 def courbe_seuils(predictions_par_image, verites_par_image, seuils):
     """Précision, rappel et F1 cumulés sur toutes les images, pour chaque seuil de confiance."""
-    # TODO 5
-    raise NotImplementedError("À compléter")
+    # Les comptes tp, fp et fn sont gardés en plus : ils servent au calcul du coût métier de l'étape 7.
+    courbe = {"seuil": [], "precision": [], "rappel": [], "f1": [], "tp": [], "fp": [], "fn": []}
+    for seuil in seuils:
+        vrais_positifs, faux_positifs, faux_negatifs = 0, 0, 0
+        # strict=True : une image sans sa liste de vérités ferait une erreur au lieu d'un score faux.
+        for predictions, verites in zip(predictions_par_image, verites_par_image, strict=True):
+            gardees = [(boite, score) for boite, score in predictions if score >= seuil]
+            resultat = evaluer_detections(gardees, verites)
+            vrais_positifs += resultat["tp"]
+            faux_positifs += resultat["fp"]
+            faux_negatifs += resultat["fn"]
+        # Les comptes sont additionnés sur toutes les images avant de calculer les taux.
+        n_predictions, n_verites = vrais_positifs + faux_positifs, vrais_positifs + faux_negatifs
+        precision = vrais_positifs / n_predictions if n_predictions else 0.0
+        rappel = vrais_positifs / n_verites if n_verites else 0.0
+        courbe["seuil"].append(float(seuil))
+        courbe["precision"].append(precision)
+        courbe["rappel"].append(rappel)
+        courbe["f1"].append(2 * precision * rappel / (precision + rappel) if precision + rappel else 0.0)
+        courbe["tp"].append(vrais_positifs)
+        courbe["fp"].append(faux_positifs)
+        courbe["fn"].append(faux_negatifs)
+    return courbe
 
 
 @app.cell(hide_code=True)
@@ -920,9 +1068,50 @@ def _(mo):
     return
 
 
+@app.cell
+def choix_seuils(mo, np, ok_todo5, predictions_val, tp, verites_val):
+    tp.bloquer_si(not ok_todo5, mo, "Terminez le TODO 5 d'abord.")
+    # Hypothèse métier, fixée avant de regarder le test : laisser passer une personne sans casque coûte autant
+    # que 10 fausses alertes (un superviseur vérifie une alerte en quelques secondes ; un oubli peut coûter un accident).
+    COUT_OUBLI, COUT_FAUSSE_ALERTE = 10, 1
+    _seuils = list(np.round(np.arange(0.05, 0.96, 0.05), 2))  # la même grille que le curseur
+
+    def _courbe_validation(nom_classe):
+        """Courbe de validation d'une classe : on garde seulement les boîtes et les vérités de cette classe."""
+        c = tp.PPE_CLASSES.index(nom_classe)
+        preds = [[(b, s) for b, s, k in zip(*p) if k == c] for p in predictions_val]
+        verites = [list(vb[vc == c]) for vb, vc in verites_val]
+        return courbe_seuils(preds, verites, _seuils)
+
+    courbes_validation = {"no_helmet": _courbe_validation("no_helmet"), "helmet": _courbe_validation("helmet")}
+    # no_helmet : seuil de coût minimal. helmet : meilleur F1, comme le propose l'énoncé.
+    # np.argmin et np.argmax gardent le premier optimum : à égalité, le seuil le plus bas, qui privilégie le rappel.
+    _sans_casque = courbes_validation["no_helmet"]
+    _couts = [COUT_OUBLI * fn + COUT_FAUSSE_ALERTE * fp for fn, fp in zip(_sans_casque["fn"], _sans_casque["fp"])]
+    _indices = {"no_helmet": int(np.argmin(_couts)), "helmet": int(np.argmax(courbes_validation["helmet"]["f1"]))}
+    validation_retenue = {_nom: {_cle: courbes_validation[_nom][_cle][_i] for _cle in ("seuil", "precision", "rappel", "f1", "tp", "fp", "fn")}
+                          for _nom, _i in _indices.items()}
+    seuils_retenus = {_nom: _v["seuil"] for _nom, _v in validation_retenue.items()}
+    _lignes = ["| Classe | Règle de choix (validation) | Seuil | Précision | Rappel | Oublis | Fausses alertes |",
+               "|---|---|---|---|---|---|---|"]
+    for _nom, _regle in [("no_helmet", f"coût minimal : {COUT_OUBLI} × oublis + {COUT_FAUSSE_ALERTE} × fausses alertes"),
+                         ("helmet", "meilleur F1")]:
+        _v = validation_retenue[_nom]
+        _lignes.append(f"| {_nom} | {_regle} | {_v['seuil']:.2f} | {_v['precision']:.0%} | {_v['rappel']:.0%} | {_v['fn']} | {_v['fp']} |")
+    mo.vstack([mo.md("**Seuils retenus sur la validation**, avant toute mesure sur le test :"), mo.md("\n".join(_lignes))])
+    return (
+        COUT_FAUSSE_ALERTE,
+        COUT_OUBLI,
+        courbes_validation,
+        seuils_retenus,
+        validation_retenue,
+    )
+
+
 @app.cell(hide_code=True)
-def _(mo):
-    seuil_choisi = mo.ui.slider(0.05, 0.95, step=0.05, value=0.5, label="Seuil retenu", show_value=True)
+def _(mo, seuils_retenus):
+    # Le curseur part du seuil retenu pour no_helmet ; on peut le déplacer pour explorer une autre classe.
+    seuil_choisi = mo.ui.slider(0.05, 0.95, step=0.05, value=seuils_retenus["no_helmet"], label="Seuil retenu", show_value=True)
     seuil_choisi
     return (seuil_choisi,)
 
@@ -993,6 +1182,43 @@ def _(
     return
 
 
+@app.cell
+def mesure_finale(
+    bouton_test,
+    evaluer_baseline,
+    images_test,
+    mo,
+    predictions_test,
+    score_baseline,
+    seuils_retenus,
+    tp,
+    verites_test,
+):
+    # Mesure unique sur le test, pour les deux classes, aux seuils figés sur la validation (cellule choix_seuils).
+    mo.stop(not tp.lance(bouton_test), mo.md("La mesure finale des deux classes s'affiche après le clic sur le bouton de test."))
+    mesures_test = {}
+    for _nom, _seuil in seuils_retenus.items():
+        _c = tp.PPE_CLASSES.index(_nom)
+        _preds = [[(b, s) for b, s, k in zip(*p) if k == _c] for p in predictions_test]
+        _ver = [list(vb[vc == _c]) for vb, vc in verites_test]
+        _r = courbe_seuils(_preds, _ver, [_seuil])  # un seul seuil : on lit le premier élément de chaque liste
+        mesures_test[_nom] = {_cle: _r[_cle][0] for _cle in ("seuil", "precision", "rappel", "tp", "fp", "fn")}
+    # La baseline n'est mesurée que si ses réglages ont été évalués sur la validation (bouton de l'étape 5).
+    baseline_test = evaluer_baseline(images_test) if score_baseline is not None else None
+    _lignes = ["| Méthode | Classe | Seuil | Précision test | Rappel test | Objets | Trouvés | Oublis | Fausses alertes |",
+               "|---|---|---|---|---|---|---|---|---|"]
+    for _nom, _m in mesures_test.items():
+        _lignes.append(f"| YOLOv8n fourni | {_nom} | {_m['seuil']:.2f} | {_m['precision']:.0%} | {_m['rappel']:.0%} | "
+                       f"{_m['tp'] + _m['fn']} | {_m['tp']} | {_m['fn']} | {_m['fp']} |")
+    if baseline_test is not None:
+        _b = baseline_test
+        _lignes.append(f"| Baseline couleur | helmet | sans seuil | {_b['precision']:.0%} | {_b['rappel']:.0%} | "
+                       f"{_b['tp'] + _b['fn']} | {_b['tp']} | {_b['fn']} | {_b['fp']} |")
+    mo.vstack([mo.md(f"**Mesure finale sur le test** ({len(images_test)} images), à reporter dans la fiche de décision :"),
+               mo.md("\n".join(_lignes))])
+    return baseline_test, mesures_test
+
+
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
@@ -1012,13 +1238,57 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :**
+def _(
+    COUT_OUBLI,
+    courbes_validation,
+    images_val,
+    mesures_test,
+    mo,
+    np,
+    validation_retenue,
+):
+    _v, _t, _c = validation_retenue["no_helmet"], mesures_test["no_helmet"], courbes_validation["no_helmet"]
 
-    1. ...
-    2. ...
-    3. ...
+    def _intervalle(p, n):
+        """Intervalle normal approximatif à 95 % d'une proportion p mesurée sur n cas (formule du TD 1)."""
+        demi = 1.96 * np.sqrt(p * (1 - p) / n) if n else float("nan")
+        return f"[{max(0.0, p - demi):.0%} ; {min(1.0, p + demi):.0%}]"
+
+    def _seuil_optimal(rapport):
+        """Seuil de coût minimal sur la validation si un oubli coûtait `rapport` fausses alertes."""
+        return _c["seuil"][int(np.argmin([rapport * fn + fp for fn, fp in zip(_c["fn"], _c["fp"])]))]
+
+    _n_val, _n_test = _v["tp"] + _v["fn"], _t["tp"] + _t["fn"]
+    _demi_val = 1.96 * np.sqrt(_v["rappel"] * (1 - _v["rappel"]) / _n_val)
+    _demi_test = 1.96 * np.sqrt(_t["rappel"] * (1 - _t["rappel"]) / _n_test)
+    _recouvrement = _t["rappel"] + _demi_test >= _v["rappel"] - _demi_val
+    _i_030 = min(range(len(_c["seuil"])), key=lambda i: abs(_c["seuil"][i] - 0.30))
+    _ecart_net = _t["rappel"] < _v["rappel"] - 0.10
+    mo.md(f"""
+    **Réponse :**
+
+    1. Je retiens le seuil **{_v['seuil']:.2f}**. Hypothèse écrite : laisser passer une personne sans casque coûte autant
+       que {COUT_OUBLI} fausses alertes, car un superviseur vérifie une alerte en quelques secondes. Ce seuil minimise
+       {COUT_OUBLI} × oublis + fausses alertes sur la validation : rappel {_v['rappel']:.0%}, précision {_v['precision']:.0%},
+       soit {_v['fn']} oublis et {_v['fp']} fausses alertes sur {len(images_val)} images. Au seuil {_c['seuil'][0]:.2f}, le rappel
+       monterait à {_c['rappel'][0]:.0%}, mais avec {_c['fp'][0]} fausses alertes ({_c['fp'][0] / len(images_val):.1f} par image) :
+       les superviseurs finiraient par ignorer les alertes. Au seuil {_c['seuil'][_i_030]:.2f}, le rappel n'est déjà plus que de
+       {_c['rappel'][_i_030]:.0%}. Le choix dépend de l'hypothèse : avec un rapport de 5, le seuil optimal serait
+       {_seuil_optimal(5):.2f}, avec un rapport de 20, {_seuil_optimal(20):.2f}.
+    2. {"Non, le test est nettement moins bon" if _ecart_net else "À peu près"}. Au même seuil : précision {_t['precision']:.0%} {_intervalle(_t['precision'], _t['tp'] + _t['fp'])}
+       (n = {_t['tp'] + _t['fp']} boîtes retenues), rappel {_t['rappel']:.0%} {_intervalle(_t['rappel'], _n_test)} (n = {_n_test} objets),
+       contre une précision de {_v['precision']:.0%} {_intervalle(_v['precision'], _v['tp'] + _v['fp'])} et un rappel de
+       {_v['rappel']:.0%} {_intervalle(_v['rappel'], _n_val)} sur la validation ({_n_val} objets). Avec si peu d'objets, une
+       personne pèse {100 / _n_test:.1f} points de rappel sur le test et les intervalles sont larges ; ceux du rappel
+       {"se recouvrent encore" if _recouvrement else "ne se recouvrent pas"}. Ces chiffres restent des ordres de grandeur.
+       La courbe de validation est aussi très pentue près de ce seuil : un petit décalage des scores entre les deux jeux
+       change beaucoup le rappel.
+    3. Sur les images affichées pour `no_helmet` au seuil retenu, plusieurs oublis sont en réalité des boîtes posées sur
+       la bonne tête, mais décalées ou trop grandes (l'enfant sur le terrain de sport, la femme au bandeau) : l'IoU reste
+       sous 0,5 et l'erreur compte à la fois comme un oubli et comme une fausse alerte. Une tête en partie cachée par une
+       main n'est pas détectée. Au bureau, plusieurs boîtes décalées couvrent le visage et les épaules d'une même
+       personne. Plusieurs images affichées ne viennent pas d'un chantier (terrain de sport, scène, cuisine, bureau) :
+       le modèle doit reconnaître une « tête sans casque » dans des contextes très variés.
     """)
     return
 
@@ -1059,7 +1329,7 @@ def _(bouton_seg, images_val, mo, modele_fourni, np, time, torch, tp):
     from torchvision import transforms as _T
 
     _transfo = _T.Compose([_T.ToTensor(), _T.Normalize(tp.MOYENNE, tp.ECART)])
-    _imgs, _titres = [], []
+    _imgs, _titres, mesures_segmentation = [], [], []
     for _p in images_val[10:13]:
         _rgb = tp.lire_image_rgb(_p, cote_max=640)
         _pil = tp.Image.fromarray(_rgb)
@@ -1081,8 +1351,9 @@ def _(bouton_seg, images_val, mo, modele_fourni, np, time, torch, tp):
             _inst[_m > 0] = _k + 1
         _imgs += [_rgb, _sem, _inst]
         _titres += ["image", f"DeepLab ({_t_dl:.0f} ms)", f"YOLO + SAM : {len(_masques)} personnes, {_annotees} annotées ({_t_sam:.0f} ms)"]
+        mesures_segmentation.append({"deeplab_ms": _t_dl, "yolo_sam_ms": _t_sam, "personnes": len(_masques), "annotees": _annotees})
     tp.grille(_imgs, _titres, n_col=3, taille=3.2, cmap="tab20")
-    return
+    return (mesures_segmentation,)
 
 
 @app.cell(hide_code=True)
@@ -1095,9 +1366,25 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :** ...
+def _(mesures_segmentation, mo, np):
+    # La première image inclut le démarrage des modèles : on compare les temps des suivantes, comme le conseille l'énoncé.
+    _suivantes = mesures_segmentation[1:] or mesures_segmentation
+    _deeplab_ms = float(np.mean([m["deeplab_ms"] for m in _suivantes]))
+    _yolo_sam_ms = float(np.mean([m["yolo_sam_ms"] for m in _suivantes]))
+    _trouvees = sum(m["personnes"] for m in mesures_segmentation)
+    _annotees = sum(m["annotees"] for m in mesures_segmentation)
+    mo.md(f"""
+    **Réponse :** pour compter, il faut séparer les personnes : seule l'approche YOLO + SAM le permet, avec un masque par
+    boîte, donc par personne. DeepLab produit une seule région « personne » : deux personnes qui se touchent forment une
+    seule tache. Le comptage ne vaut toutefois que si le détecteur trouve tout le monde : sur les trois images, YOLO + SAM
+    trouve {_trouvees} personnes pour {_annotees} annotées (au seuil 0,3, les deux motocyclistes du fond de la première
+    image sont manqués).
+
+    DeepLab est le plus rapide ici : {_deeplab_ms:.0f} ms par image, contre {_yolo_sam_ms:.0f} ms pour YOLO puis SAM
+    (moyenne des deux dernières images, sur ce poste). J'utiliserais DeepLab pour savoir vite quels pixels sont occupés
+    par des personnes, par exemple pour repérer une présence dans une zone interdite sans compter les individus.
+    J'utiliserais YOLO + SAM pour compter ou suivre chaque personne, ou pour pré-annoter des masques hors ligne,
+    quand la vitesse importe moins que la séparation des instances.
     """)
     return
 
@@ -1124,12 +1411,17 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
-def _(Image, app_conf, app_fichier, app_iou, mo, modele_fourni, tp):
+def mini_application(Image, app_conf, app_fichier, app_iou, mo, modele_fourni, tp):
     import io as _io
+    from PIL import ImageOps as _ImageOps
 
     mo.stop(not app_fichier.value, mo.md("En attente d'une image."))
     # Image PIL (RGB), et non tableau NumPy : Ultralytics lirait un tableau comme une image BGR.
-    _img = Image.open(_io.BytesIO(app_fichier.contents())).convert("RGB")
+    # exif_transpose remet droite une photo de téléphone ; un fichier illisible affiche un message au lieu d'une erreur.
+    try:
+        _img = _ImageOps.exif_transpose(Image.open(_io.BytesIO(app_fichier.contents()))).convert("RGB")
+    except (OSError, ValueError):
+        mo.stop(True, mo.callout(mo.md("Image illisible. Choisissez un fichier JPEG, PNG ou WebP valide."), kind="warn"))
     _r = modele_fourni.predict(_img, conf=app_conf.value, iou=app_iou.value, imgsz=416, verbose=False)[0]
     _cls = _r.boxes.cls.numpy().astype(int)
     _resume = ", ".join(f"{tp.PPE_CLASSES[c]} x{int((_cls == c).sum())}" for c in sorted(set(_cls))) or "rien"
@@ -1152,19 +1444,45 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
+def fiche_decision(
+    COUT_OUBLI,
+    baseline_test,
+    duree_estimee_fourni,
+    mesures_test,
+    mo,
+    modele_fourni,
+    np,
+    resultats_val,
+    temps_yolo_ms,
+    tp,
+):
+    _sans, _casque = mesures_test["no_helmet"], mesures_test["helmet"]
+    _n = _sans["tp"] + _sans["fn"]
+    _demi = 1.96 * np.sqrt(_sans["rappel"] * (1 - _sans["rappel"]) / _n)
+    _map50 = {_nom: _r.box.map50 for _nom, _r in resultats_val.items()}
+    _court = _map50.get("fine-tuning court (le vôtre)")
+    _comparaison = f" contre {_court:.3f} pour le fine-tuning court" if _court is not None else ""
+    _ms = float(np.mean(temps_yolo_ms[1:] or temps_yolo_ms))  # la première image inclut le démarrage
+    if baseline_test is None:
+        _baseline = "Non mesurée : évaluez la baseline sur la validation (étape 5), puis relancez la mesure sur le test."
+    else:
+        _baseline = (f"Couleur HSV + règles de forme, réglages choisis sur la validation : précision {baseline_test['precision']:.0%}, "
+                     f"rappel {baseline_test['rappel']:.0%} ({baseline_test['tp']} casques trouvés sur {baseline_test['tp'] + baseline_test['fn']})")
+    _justification = (f"Oui. Pour les casques, YOLO atteint {_casque['precision']:.0%} de précision et {_casque['rappel']:.0%} de rappel "
+                      "au test" + (f", contre {baseline_test['precision']:.0%} et {baseline_test['rappel']:.0%} pour la baseline"
+                                   if baseline_test is not None else "") + ". Surtout, une règle de couleur ne peut pas détecter une absence.")
+    mo.md(f"""
     | Rubrique | Votre réponse |
     |---|---|
     | Problème métier | Détecter les personnes sans casque sur un chantier |
-    | Baseline classique et son score (test, classe casque : elle ne détecte pas l'absence de casque) | ... |
-    | Modèle retenu et pourquoi | ... |
-    | Métrique principale et score obtenu (test, classe `no_helmet`, au seuil retenu) | ... |
-    | Seuil retenu et justification métier | ... |
-    | Coût (entraînement, inférence, matériel) ; pour l'inférence, le modèle fourni a la même architecture que le YOLOv8n de l'étape 4 | ... |
-    | Principaux cas d'échec | ... |
-    | Le deep learning est-il justifié ici ? | ... |
-    | Déployable en l'état ? Sinon, que manque-t-il ? | ... |
+    | Baseline classique et son score (test, classe casque : elle ne détecte pas l'absence de casque) | {_baseline} |
+    | Modèle retenu et pourquoi | YOLOv8n fourni (20 époques, 416 px) : mAP@0.5 de validation {_map50['fourni : 20 époques, 416 px']:.3f}{_comparaison} ; seul modèle qui détecte les absences d'EPI |
+    | Métrique principale et score obtenu (test, classe `no_helmet`, au seuil retenu) | Rappel {_sans['rappel']:.0%}, intervalle approximatif à 95 % [{max(0, _sans['rappel'] - _demi):.0%} ; {min(1, _sans['rappel'] + _demi):.0%}] ({_sans['tp']} personnes trouvées sur {_n}) ; précision {_sans['precision']:.0%} ({_sans['fp']} fausses alertes) |
+    | Seuil retenu et justification métier | {_sans['seuil']:.2f} : coût minimal sur la validation, avec l'hypothèse qu'un oubli coûte autant que {COUT_OUBLI} fausses alertes |
+    | Coût (entraînement, inférence, matériel) ; pour l'inférence, le modèle fourni a la même architecture que le YOLOv8n de l'étape 4 | Entraînement : environ {duree_estimee_fourni / 60:.0f} min estimées sur ce poste pour 20 époques (1 h 41 selon l'énoncé sur CPU). Inférence : {_ms:.0f} ms par image à 416 px, lecture comprise, soit environ {1000 / _ms:.0f} images par seconde sans GPU ; {tp.nombre_parametres(modele_fourni.model) / 1e6:.1f} millions de paramètres |
+    | Principaux cas d'échec | Boîtes de tête décalées ou trop grandes (IoU < 0,5), têtes en partie cachées, personnes petites ou lointaines, images hors chantier ; `no_helmet` est rare dans l'entraînement |
+    | Le deep learning est-il justifié ici ? | {_justification} |
+    | Déployable en l'état ? Sinon, que manque-t-il ? | Non : avec {_sans['rappel']:.0%} de rappel, environ {1 - _sans['rappel']:.0%} des personnes sans casque ne déclenchent pas d'alerte. Il manque des images du chantier visé, beaucoup plus d'exemples `no_helmet`, un entraînement plus long ou un modèle plus grand, un test plus large pour réduire l'incertitude, une vérification humaine des alertes et un suivi en service |
     """)
     return
 

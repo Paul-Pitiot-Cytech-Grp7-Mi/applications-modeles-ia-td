@@ -54,8 +54,8 @@ ne disposent que d'un modèle générique et restent hors de ce périmètre.
 
 ## Limites et reprise
 
-Les TD 2 et 3 et le sujet du projet sont disponibles depuis le 9 novembre 2026 (voir ci-dessous) et restent
-à traiter ; les TD 4 à 6 ne sont pas encore publiés.
+Les TD 2 et 3 sont traités (voir la dernière section) ; le sujet du projet et la brique 2 restent à traiter,
+et les TD 4 à 6 ne sont pas encore publiés.
 Les options « pour aller plus loin » du TP 1 sont facultatives et ne sont pas incluses.
 Les données, caches et checkpoints restent disponibles localement dans les dossiers ignorés par Git.
 Les exports HTML réels sont versionnables ; les commandes de reproduction figurent dans les README.
@@ -73,3 +73,58 @@ Les exports HTML réels sont versionnables ; les commandes de reproduction figur
   `n_val_par_classe=20`, graine 0) correspond au découpage commun `tp.decoupage_neu()` exigé par le sujet.
 - Le changement de titre rendait `__marimo__/tp1_vision.html` obsolète : réexport réel avec `TP_AUTO=1`,
   checkpoint et caches existants, sans réentraînement.
+
+## TD 2 et TD 3 (9 novembre 2026, branche locale `tp2-tp3`)
+
+État initial : branche `main` propre, commit `417382e`. Le TP 1 et la brique 1 ne sont pas modifiés ;
+`outils/`, les tests fournis, `pyproject.toml` et `uv.lock` non plus.
+
+### Critères de réussite
+
+- [x] TD 2 : TODO 1 à 5 (IoU, NMS, boîtes d'un masque, évaluation, courbe des seuils) ; les 31 contrôles fournis passent.
+- [x] TD 2 : réponses et fiche calculées à partir des mesures ; seuils choisis sur la validation, test mesuré une fois.
+- [x] TD 3 : TODO 1 à 8 ; les 29 contrôles fournis passent.
+- [x] TD 3 : six réseaux entraînés (sans et avec normalisation par fenêtre), réponses, fiche et bilan calculés.
+- [x] Exports réels `__marimo__/tp2_detection.html` et `__marimo__/tp3_series_temporelles.html` sans erreur.
+- [ ] Étape 11 du TD 2 (NEU-DET en détection) : annotations `.xml` absentes, cellule arrêtée par le message du cours.
+
+### Données et écarts constatés
+
+- `tp.preparer_construction_ppe()` échoue : la release `donnees-construction-ppe` du dépôt de l'enseignant
+  renvoie 404 (l'API GitHub ne liste aucune release). L'archive officielle d'Ultralytics, remplacée le
+  3 novembre 2026, contient 800 / 200 images, 12 classes renumérotées (`none` supprimée, `forklift` et `no_vest`
+  ajoutées) et pas de partie test : incompatible avec le TD et avec le modèle fourni (11 classes).
+- La version du TD a été retrouvée dans un autre clone local du dépôt de l'enseignant, téléchargée le
+  20 octobre 2026 depuis l'URL officielle d'Ultralytics. Contrôles : 1 132 / 143 / 141 images, 11 classes
+  identiques à `tp.PPE_CLASSES` et au modèle fourni, toutes les lignes d'annotation valides, aucune image sans
+  annotation (10 fichiers d'annotations sans image en entraînement, déjà dans la source). Copie, sans
+  modification, dans `donnees/construction-ppe/` ; empreinte SHA-256 des 2 842 fichiers images et annotations
+  (chemin relatif + SHA-256 de chaque fichier, triés) :
+  `ebe7a5311a19f93f7b27cddffb7b9d40bdf10444bdfa757523210b9af993f72b`. Aucun code n'a été adapté.
+- ETTh1 (17 420 lignes, colonnes `date`, `HUFL` … `OT`) et SKAB (colonnes de `tp.SKAB_CAPTEURS`, `anomaly`,
+  `changepoint`) correspondent au code du cours : aucune colonne renommée.
+- NEU-DET local : annotations YOLO `.txt` uniquement ; `tp.voc_vers_yolo` exige des `.xml`. Aucune annotation
+  n'a été fabriquée.
+- Un commit plus récent de l'enseignant (`45f403f`, diapositives PDF) n'a pas été récupéré : il ne touche pas
+  aux TD 2 et 3.
+
+### Commandes exécutées
+
+- `uv run --locked python -m unittest discover -s tests -v` : 39 tests réussis (dont `tests/test_tp2.py` et
+  `tests/test_tp3.py`, qui exécutent les contrôles fournis dans les notebooks).
+- `uv run --locked marimo check --strict tp1_vision.py projet/brique1_classification.py tp2_detection.py tp3_series_temporelles.py` : réussi.
+- Exports réels avec `TP_AUTO=1` (et `YOLO_OFFLINE=1` pour le TD 2), puis `scripts/verifier_exports.py` :
+  76 cellules par notebook, aucune erreur.
+- Exports `TP_MODE_TEST=1 TP_AUTO=1 HF_HUB_OFFLINE=1 YOLO_OFFLINE=1` vers `sorties/tp2_hors_ligne.html` et
+  `sorties/tp3_hors_ligne.html`.
+- Matériel : Apple M1, 16 Go ; Ultralytics 8.4.175 sur CPU, réseaux du TD 3 sur MPS.
+
+### Limites
+
+- Une seule graine ; peu d'objets `no_helmet` (45 en validation, 40 au test) : intervalles larges.
+- Le seuil `no_helmet` dépend d'une hypothèse de coût écrite dans le notebook (un oubli = 10 fausses alertes).
+- Au TD 3, la Ridge garde `alpha = 10` fourni, sans réglage sur la validation ; les anomalies sont injectées.
+- Les exports du TD 2 contiennent des chemins absolus de la machine dans les journaux d'Ultralytics et dans le
+  message de l'étape 11 (l'export du TP 1 en contient déjà un).
+- `sorties/tp3_autoencodeur_provisoire_sans_duree.pt` : premier entraînement de l'autoencodeur, mis de côté
+  parce qu'il n'enregistrait pas sa durée ; non utilisé.

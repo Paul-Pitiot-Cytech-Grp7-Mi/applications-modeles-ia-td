@@ -167,16 +167,16 @@ qui montrent ce que vous avez obtenu.
 
 ## Travaux complétés et vérification locale
 
-Le TP 1 et son prolongement `projet/brique1_classification.py` sont implémentés. Les TD 2 (`tp2_detection.py`)
-et 3 (`tp3_series_temporelles.py`), ainsi que le sujet du projet (`projet/SUJET.md`), ont été récupérés le
-9 novembre 2026 depuis le dépôt de l'enseignant et restent à compléter.
+Le TP 1 et son prolongement `projet/brique1_classification.py` sont implémentés, ainsi que les TD 2
+(`tp2_detection.py`) et 3 (`tp3_series_temporelles.py`), récupérés le 9 novembre 2026 depuis le dépôt de
+l'enseignant. Le sujet du projet (`projet/SUJET.md`) et la brique 2 restent à traiter.
 Le détail du périmètre et des contrôles est dans [SUIVI.md](SUIVI.md), les mesures dans
 [RESULTATS.md](RESULTATS.md), et les règles de contribution dans [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
 uv sync --locked
 uv run --locked python -m unittest discover -s tests -v
-uv run --locked marimo check --strict tp1_vision.py projet/brique1_classification.py
+uv run --locked marimo check --strict tp1_vision.py projet/brique1_classification.py tp2_detection.py tp3_series_temporelles.py
 ```
 
 Pour reproduire les expériences Oxford : le chargement habituel télécharge les données. Si le serveur Oxford
@@ -209,6 +209,29 @@ Les scores synthétiques vérifient uniquement le fonctionnement. Leurs exports 
 séparés des exports réels versionnés. Les caches et checkpoints synthétiques portent un suffixe `_test`.
 Les données, poids et checkpoints restent sur la machine et sont ignorés par Git ; aucun nouveau paquet
 ni changement de `uv.lock` n'est nécessaire.
+
+### TD 2 et TD 3
+
+La copie de Construction-PPE servie par `tp.preparer_construction_ppe()` (release `donnees-construction-ppe`
+du dépôt de l'enseignant) renvoie une erreur 404 au 9 novembre 2026, et l'archive actuelle d'Ultralytics est
+une autre version (800 / 200 images, 12 classes, sans partie test). La version du TD (1 132 / 143 / 141 images,
+11 classes) a été copiée dans `donnees/construction-ppe/` depuis un téléchargement de l'archive officielle fait le
+20 octobre 2026 ; le chargeur du cours la reconnaît alors sans rien télécharger. ETTh1 et SKAB sont téléchargés
+normalement. L'étape 11 du TD 2 attend des annotations NEU-DET au format `.xml`, absentes de la copie locale
+(voir `projet/README.md`) : la cellule s'arrête avec le message prévu par le cours.
+
+```bash
+YOLO_OFFLINE=1 TP_AUTO=1 uv run --locked marimo export html tp2_detection.py -o __marimo__/tp2_detection.html --force
+TP_AUTO=1 uv run --locked marimo export html tp3_series_temporelles.py -o __marimo__/tp3_series_temporelles.html --force
+uv run --locked python scripts/verifier_exports.py __marimo__/tp2_detection.html __marimo__/tp3_series_temporelles.html
+```
+
+`YOLO_OFFLINE=1` empêche Ultralytics d'envoyer ses statistiques d'usage. En exécution automatique, le
+fine-tuning court du TD 2 et l'autoencodeur du TD 3 sont rechargés s'ils existent déjà dans `sorties/`, et les
+deux variantes de prévision du TD 3 (sans puis avec normalisation par fenêtre) ne sont entraînées que si leurs
+prévisions manquent dans `cache/`. Les seuils sont choisis sur la validation par des règles écrites dans les
+notebooks, puis mesurés une seule fois sur le test. Le mode `TP_MODE_TEST=1` ne fournit pas de données
+synthétiques pour ces deux TD : seuls DeepLab (TD 2, poids aléatoires) et les caches (suffixe `_test`) changent.
 
 ## Licences
 

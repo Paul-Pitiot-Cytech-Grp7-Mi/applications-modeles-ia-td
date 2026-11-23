@@ -233,12 +233,31 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :**
+def _(ecarts, ett, mo, moyennes, np, serie_te, serie_tr, serie_va):
+    _ot = ett.set_index("date")["OT"]
+    _mois = _ot.resample("MS").mean()                      # moyenne de chaque mois calendaire
+    _juillets = _mois[_mois.index.month == 7]
+    _heures = _ot.groupby(_ot.index.hour).mean()           # profil moyen d'une journée
+    # Dates des trois parties (mêmes tailles que le découpage du TODO 1) et OT en °C sur l'entraînement et le test.
+    _n_tr, _n_va, _n_te = len(serie_tr), len(serie_va), len(serie_te)
+    _dates = ett["date"]
+    _ot_tr = serie_tr[:, -1] * ecarts[-1] + moyennes[-1]
+    _ot_te = serie_te[:, -1] * ecarts[-1] + moyennes[-1]
+    mo.md(f"""
+    **Réponse :**
 
-    1. ...
-    2. ...
+    1. Deux régularités. Un cycle journalier, faible : l'huile est en moyenne la plus chaude vers {_heures.idxmax()} h et la
+       plus froide vers {_heures.idxmin()} h, avec {_heures.max() - _heures.min():.1f} °C d'écart. Un cycle saisonnier, beaucoup
+       plus fort : de {_mois.max():.1f} °C en moyenne en {_mois.idxmax():%m/%Y} à {_mois.min():.1f} °C en {_mois.idxmin():%m/%Y}.
+       Il y a aussi une tendance à la baisse d'une année à l'autre : la moyenne de juillet passe de
+       {" à ".join(f"{_v:.1f} °C ({_d:%Y})" for _d, _v in _juillets.items())}.
+    2. Non. L'entraînement couvre le {_dates.iloc[0]:%d/%m/%Y} au {_dates.iloc[_n_tr - 1]:%d/%m/%Y}, avec une OT moyenne de
+       {_ot_tr.mean():.1f} °C ; le test couvre le {_dates.iloc[_n_tr + _n_va]:%d/%m/%Y} au {_dates.iloc[_n_tr + _n_va + _n_te - 1]:%d/%m/%Y},
+       avec {_ot_te.mean():.1f} °C, soit {(_ot_tr.mean() - _ot_te.mean()) / ecarts[-1]:.1f} écart-type d'entraînement plus bas.
+       Des températures aussi basses existent dans l'entraînement (minimum {_ot_tr.min():.1f} °C, contre {_ot_te.min():.1f} °C au
+       test), mais elles y sont rares : seulement {(_ot_tr < np.median(_ot_te)).mean():.0%} des heures d'entraînement sont plus
+       froides que la médiane du test. C'est un changement de distribution : le modèle apprend surtout des niveaux plus
+       élevés, et s'il s'appuie sur le niveau absolu, il risque de ramener ses prévisions vers ces niveaux fréquents.
     """)
     return
 
@@ -262,8 +281,19 @@ def _(mo):
 @app.function
 def decouper_et_normaliser(valeurs, n_train, n_val, n_test):
     """Découpage chronologique puis normalisation avec les statistiques de l'entraînement."""
-    # TODO 1
-    raise NotImplementedError("À compléter")
+    if n_train + n_val + n_test > len(valeurs):
+        raise ValueError("La série est plus courte que n_train + n_val + n_test.")
+    # Ordre chronologique, sans mélange : l'entraînement est le passé, le test le futur le plus lointain.
+    train = valeurs[:n_train]
+    val = valeurs[n_train:n_train + n_val]
+    test = valeurs[n_train + n_val:n_train + n_val + n_test]
+    # Statistiques de chaque canal (axis=0) calculées sur l'entraînement seulement : aucune fuite du futur.
+    moyenne, ecart_type = train.mean(axis=0), train.std(axis=0)
+    if (ecart_type == 0).any():
+        raise ValueError("Un canal est constant sur l'entraînement : on ne peut pas diviser par son écart-type.")
+    # Les trois parties sont normalisées avec les mêmes statistiques.
+    return ((train - moyenne) / ecart_type, (val - moyenne) / ecart_type, (test - moyenne) / ecart_type,
+            moyenne, ecart_type)
 
 
 @app.cell(hide_code=True)
@@ -291,11 +321,17 @@ def _(mo):
 
 
 @app.cell
-def _(np):
+def exercice_fenetres(np):
     def creer_fenetres(serie, taille_entree, horizon):
         """Série 1D -> X (N, taille_entree), Y (N, horizon)."""
-        # TODO 2
-        raise NotImplementedError("À compléter")
+        serie = np.asarray(serie)
+        n_fenetres = len(serie) - taille_entree - horizon + 1
+        if n_fenetres < 1:
+            raise ValueError("Série trop courte pour une fenêtre d'entrée suivie de son horizon.")
+        # Fenêtre i : l'entrée couvre les instants i à i + taille_entree - 1, la cible commence juste après.
+        X = np.stack([serie[i:i + taille_entree] for i in range(n_fenetres)])
+        Y = np.stack([serie[i + taille_entree:i + taille_entree + horizon] for i in range(n_fenetres)])
+        return X, Y
     return (creer_fenetres,)
 
 
@@ -353,16 +389,21 @@ def _(mo):
 
 
 @app.cell
-def _(np):
+def exercice_baselines(np):
     def prevision_naive(X, horizon):
         """Répète la dernière valeur observée."""
-        # TODO 3a
-        raise NotImplementedError("À compléter")
+        # X[:, -1:] garde la forme (N, 1) ; np.repeat la recopie sur les `horizon` pas de temps.
+        return np.repeat(np.asarray(X)[:, -1:], horizon, axis=1)
 
     def prevision_saisonniere(X, horizon, periode=24):
         """Recopie ce qui s'est passé une période plus tôt (horizon <= periode)."""
-        # TODO 3b
-        raise NotImplementedError("À compléter")
+        X = np.asarray(X)
+        if horizon > periode or X.shape[1] < periode:
+            raise ValueError("Il faut horizon <= periode <= taille de la fenêtre.")
+        # Fenêtre de longueur T : la valeur prévue à l'instant T + h - 1 (h = 1..horizon) est celle observée
+        # une période plus tôt, à l'instant T + h - 1 - periode. Ce sont des colonnes consécutives de X.
+        debut = X.shape[1] - periode
+        return X[:, debut:debut + horizon].copy()
     return prevision_naive, prevision_saisonniere
 
 
@@ -433,9 +474,21 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :** ...
+def _(mo, np, resultats_classiques, serie_tr):
+    _mae = {r["méthode"]: r["MAE test (°C)"] for r in resultats_classiques}
+    _naive, _saison = _mae["naïve (dernière valeur)"], _mae["saisonnière (24 h plus tôt)"]
+    # Corrélation de OT (normalisée) avec elle-même une heure et 24 heures plus tôt, sur l'entraînement seulement.
+    _ot = serie_tr[:, -1]
+    _corr_1h = float(np.corrcoef(_ot[:-1], _ot[1:])[0, 1])
+    _corr_24h = float(np.corrcoef(_ot[:-24], _ot[24:])[0, 1])
+    _verdict = "fait mieux" if _saison < _naive else "fait moins bien"
+    mo.md(f"""
+    **Réponse :** la prévision saisonnière {_verdict} que la naïve : MAE de {_saison:.3f} °C contre {_naive:.3f} °C.
+    Ce n'est pas surprenant après l'étape 2 : le cycle journalier ne fait que quelques degrés, alors que la température varie
+    surtout lentement, au fil des jours et des saisons. Sur l'entraînement, OT est corrélée à {_corr_1h:.3f} avec sa valeur
+    une heure plus tôt, contre {_corr_24h:.3f} avec sa valeur 24 heures plus tôt. Recopier la veille réintroduit tout ce qui
+    a changé en un jour (météo, charge), alors que la dernière valeur est la plus proche du futur immédiat. La Ridge, qui
+    combine les 96 heures passées, peut profiter des deux informations.
     """)
     return
 
@@ -488,7 +541,7 @@ def _(mo):
 
 
 @app.cell
-def _(nn, torch):
+def exercice_conv_causale(nn, torch):
     class ConvCausale(nn.Module):
         def __init__(self, canaux_entree, canaux_sortie, noyau, dilatation):
             super().__init__()
@@ -497,8 +550,8 @@ def _(nn, torch):
 
         def forward(self, x):  # x : (lot, canaux, temps)
             """Convolution qui conserve la longueur et ne regarde jamais le futur."""
-            # TODO 4
-            raise NotImplementedError("À compléter")
+            # (noyau - 1) × dilatation zéros à gauche seulement : la sortie à l'instant t ne voit que t et le passé.
+            return self.conv(torch.nn.functional.pad(x, (self.marge, 0)))
     return (ConvCausale,)
 
 
@@ -558,8 +611,8 @@ def _(mo):
 @app.function
 def decouper_en_patches(x, taille, pas):
     """(lot, longueur) -> (lot, n_patches, taille)."""
-    # TODO 5
-    raise NotImplementedError("À compléter")
+    # unfold découpe la dimension du temps (la dernière) en fenêtres de `taille` points, décalées de `pas`.
+    return x.unfold(-1, taille, pas)
 
 
 @app.cell(hide_code=True)
@@ -611,7 +664,7 @@ def _(mo):
 
 
 @app.cell
-def _(nn):
+def exercice_norm_fenetre(nn):
     class PrevisionNormalisee(nn.Module):
         def __init__(self, modele):
             super().__init__()
@@ -619,8 +672,9 @@ def _(nn):
 
         def forward(self, x):  # x : (lot, longueur)
             """Le modèle interne prédit des écarts par rapport à la dernière valeur observée."""
-            # TODO 6
-            raise NotImplementedError("À compléter")
+            dernier = x[:, -1:]  # (lot, 1) : garder la dimension permet de soustraire à toute la fenêtre
+            # Le modèle interne ne voit que la forme de la fenêtre ; on remet le niveau sur sa prévision.
+            return self.modele(x - dernier) + dernier
     return (PrevisionNormalisee,)
 
 
@@ -679,19 +733,28 @@ def _(
     elif not tp.lance(bouton_prevision):
         _sortie = mo.md("Cliquez sur le bouton pour lancer l'entraînement.")
     else:
-        _suffixe = "norm" if cfg_norm.value else "brut"
-        for _nom, _classe in [("LSTM", PrevisionLSTM), ("TCN", PrevisionTCN), ("PatchTST", PrevisionPatchTST)]:
-            tp.fixer_graine(0)
-            _modele = PrevisionNormalisee(_classe()) if cfg_norm.value else _classe()
-            _modele, _hist = tp.entrainer_prevision(
-                _modele, X_tr, Y_tr, X_va, Y_va, epoques=cfg_epoques.value,
-                progression=lambda it, n=_nom: mo.status.progress_bar(it, title=f"{n} ({_suffixe})"))
-            with torch.no_grad():
-                _pred = _modele(torch.as_tensor(X_te, dtype=torch.float32).to(tp.appareil())).cpu().numpy()
-            tp.sauver_cache(f"tp3_prev_{_nom}_{_suffixe}", pred=_pred, duree=_hist["duree"],
-                            params=tp.nombre_parametres(_modele), epoques=cfg_epoques.value)
-            compteur_entrainements += 1
-        _sortie = mo.md(f"Entraînement terminé ({_suffixe}). Le tableau ci-dessous est à jour.")
+        _reseaux = [("LSTM", PrevisionLSTM), ("TCN", PrevisionTCN), ("PatchTST", PrevisionPatchTST)]
+        # Un clic entraîne la variante cochée. L'exécution automatique (export) entraîne les deux variantes demandées
+        # par l'énoncé, sans refaire celles dont les prévisions sont déjà en cache.
+        _variantes = [cfg_norm.value]
+        if tp.AUTO:
+            _variantes = [_v for _v in (False, True)
+                          if any(tp.charger_cache(f"tp3_prev_{_n}_{'norm' if _v else 'brut'}") is None for _n, _ in _reseaux)]
+        for _avec_norm in _variantes:
+            _suffixe = "norm" if _avec_norm else "brut"
+            for _nom, _classe in _reseaux:
+                tp.fixer_graine(0)
+                _modele = PrevisionNormalisee(_classe()) if _avec_norm else _classe()
+                _modele, _hist = tp.entrainer_prevision(
+                    _modele, X_tr, Y_tr, X_va, Y_va, epoques=cfg_epoques.value,
+                    progression=lambda it, n=_nom, s=_suffixe: mo.status.progress_bar(it, title=f"{n} ({s})"))
+                with torch.no_grad():
+                    _pred = _modele(torch.as_tensor(X_te, dtype=torch.float32).to(tp.appareil())).cpu().numpy()
+                tp.sauver_cache(f"tp3_prev_{_nom}_{_suffixe}", pred=_pred, duree=_hist["duree"],
+                                params=tp.nombre_parametres(_modele), epoques=cfg_epoques.value)
+                compteur_entrainements += 1
+        _sortie = mo.md(f"Entraînement terminé ({', '.join('norm' if _v else 'brut' for _v in _variantes)}). "
+                        "Le tableau ci-dessous est à jour." if _variantes else "Prévisions reprises du cache.")
     _sortie
     return (compteur_entrainements,)
 
@@ -699,18 +762,24 @@ def _(
 @app.cell
 def _(Y_te, compteur_entrainements, mae_degres, mo, resultats_classiques, tp):
     _ = compteur_entrainements  # relance cette cellule après chaque entraînement
-    predictions_deep, _lignes = {}, []
+    predictions_deep, _lignes, _incompatibles = {}, [], []
     for _nom in ["LSTM", "TCN", "PatchTST"]:
         for _suffixe, _libelle in [("brut", "sans normalisation par fenêtre"), ("norm", "avec normalisation par fenêtre")]:
             _c = tp.charger_cache(f"tp3_prev_{_nom}_{_suffixe}")
-            if _c is not None:
-                predictions_deep[f"{_nom}, {_libelle}"] = _c["pred"]
-                _lignes.append({"méthode": f"{_nom}, {_libelle}", "famille": "deep learning",
-                                "MAE test (°C)": round(mae_degres(_c["pred"], Y_te), 3),
-                                "entraînement (s)": round(float(_c["duree"]), 1), "paramètres": int(_c["params"])})
+            if _c is None:
+                continue
+            if _c["pred"].shape != Y_te.shape:  # cache calculé avec une autre fenêtre ou un autre horizon
+                _incompatibles.append(f"{_nom} ({_suffixe})")
+                continue
+            predictions_deep[f"{_nom}, {_libelle}"] = _c["pred"]
+            _lignes.append({"méthode": f"{_nom}, {_libelle}", "famille": "deep learning",
+                            "MAE test (°C)": round(mae_degres(_c["pred"], Y_te), 3),
+                            "entraînement (s)": round(float(_c["duree"]), 1), "paramètres": int(_c["params"])})
     tableau_prevision = sorted(resultats_classiques + _lignes, key=lambda r: r["MAE test (°C)"])
-    tp.tableau(tableau_prevision, mo)
-    return (predictions_deep,)
+    _avertissement = (mo.callout(mo.md("Cache ignoré, de forme incompatible avec le test actuel : " + ", ".join(_incompatibles)
+                                       + ". Relancez l'entraînement."), kind="warn") if _incompatibles else mo.md(""))
+    mo.vstack([_avertissement, tp.tableau(tableau_prevision, mo)])
+    return predictions_deep, tableau_prevision
 
 
 @app.cell(hide_code=True)
@@ -765,13 +834,50 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :**
+def _(X_tr, mo, tableau_prevision, tp):
+    _lignes = {r["méthode"]: r for r in tableau_prevision}
+    _reseaux = ["LSTM", "TCN", "PatchTST"]
+    _brut = {n: _lignes.get(f"{n}, sans normalisation par fenêtre") for n in _reseaux}
+    _norm = {n: _lignes.get(f"{n}, avec normalisation par fenêtre") for n in _reseaux}
+    mo.stop(None in [*_brut.values(), *_norm.values()],
+            mo.md("**Réponse :** entraînez d'abord les trois réseaux sans, puis avec la normalisation par fenêtre."))
+    _mae = "MAE test (°C)"
+    _naive = _lignes["naïve (dernière valeur)"][_mae]
 
-    1. ...
-    2. ...
-    3. ...
+    def _liste(variante):
+        """« LSTM 1.770, TCN 1.437, ... » pour une variante."""
+        return ", ".join(f"{n} {r[_mae]:.3f}" for n, r in variante.items())
+
+    _battent_brut = sum(r[_mae] < _naive for r in _brut.values())
+    _battent_norm = sum(r[_mae] < _naive for r in _norm.values())
+    _gains = [_brut[n][_mae] - _norm[n][_mae] for n in _reseaux]
+    _ecart_architectures = max(r[_mae] for r in _norm.values()) - min(r[_mae] for r in _norm.values())
+    _meilleur = tableau_prevision[0]  # le tableau est trié par MAE croissante
+    _params = [r["paramètres"] for r in _norm.values()]
+    _durees = [r["entraînement (s)"] for r in _norm.values()]
+    _pire_brut = max(_brut, key=lambda n: _brut[n][_mae])
+    # Les durées du tableau sont arrondies à 0,01 s : 0.0 veut dire « moins de 0,01 s ».
+    _duree_meilleur = (f"{_meilleur['entraînement (s)']} s" if _meilleur["entraînement (s)"] > 0 else "moins de 0,01 s")
+    mo.md(f"""
+    **Réponse :**
+
+    1. Sans normalisation par fenêtre, {_battent_brut} réseau(x) sur 3 bat(tent) la prévision naïve ({_naive:.3f} °C) :
+       {_liste(_brut)}. Avec, {_battent_norm} sur 3 : {_liste(_norm)}. La normalisation fait gagner de {min(_gains):.2f} à
+       {max(_gains):.2f} °C selon le réseau, alors qu'une fois normalisés, les trois réseaux ne sont séparés que par
+       {_ecart_architectures:.3f} °C. Ici, le prétraitement compte bien plus que l'architecture : il neutralise la baisse de
+       niveau entre l'entraînement et le test vue à l'étape 2.
+    2. Le meilleur modèle du tableau est **{_meilleur['méthode']}** ({_meilleur['famille']}) : MAE de {_meilleur[_mae]:.3f} °C,
+       {_meilleur['paramètres']} paramètres et {_duree_meilleur} d'entraînement. Les réseaux normalisés ont de
+       {min(_params)} à {max(_params)} paramètres et demandent de {min(_durees)} à {max(_durees)} s d'entraînement sur
+       {tp.appareil()}.
+    3. Non. PatchTST normalisé obtient {_norm['PatchTST'][_mae]:.3f} °C, contre {_norm['TCN'][_mae]:.3f} pour le TCN et
+       {_norm['LSTM'][_mae]:.3f} pour le LSTM : avec une seule graine et un entraînement court, un écart de
+       {_ecart_architectures:.3f} °C ne permet pas de départager les architectures. Sans normalisation, le moins bon
+       des trois est {_pire_brut} ({_brut[_pire_brut][_mae]:.3f} °C). PatchTST est aussi le plus gros
+       ({_norm['PatchTST']['paramètres']} paramètres) pour seulement {len(X_tr)} fenêtres d'une seule série. Un Transformer
+       pourrait prendre l'avantage avec beaucoup plus de données (des années de mesures, ou de nombreuses séries apprises
+       ensemble), des horizons longs (96 heures et plus), où l'attention relie des patches éloignés, et des entrées à
+       plusieurs canaux.
     """)
     return
 
@@ -796,14 +902,15 @@ def _(mo):
 @app.cell
 def _(mo, np, plt, serie_te, serie_tr, serie_va, tp):
     FENETRE_ANOMALIE = 48
+    PAS_EVALUATION = 12  # une fenêtre de validation ou de test commence toutes les 12 heures
     serie_te_anomalies, etiquettes_te, evenements = tp.injecter_anomalies(serie_te, n_evenements=12, graine=0)
     A_tr = tp.fenetres_glissantes(serie_tr, FENETRE_ANOMALIE, pas=4).astype(np.float32)
-    A_te = tp.fenetres_glissantes(serie_te_anomalies, FENETRE_ANOMALIE, pas=12).astype(np.float32)
-    y_anomalie = (tp.fenetres_glissantes(etiquettes_te, FENETRE_ANOMALIE, pas=12).sum(axis=1) > 0).astype(int)
+    A_te = tp.fenetres_glissantes(serie_te_anomalies, FENETRE_ANOMALIE, pas=PAS_EVALUATION).astype(np.float32)
+    y_anomalie = (tp.fenetres_glissantes(etiquettes_te, FENETRE_ANOMALIE, pas=PAS_EVALUATION).sum(axis=1) > 0).astype(int)
     # La période de validation reçoit elle aussi 12 anomalies (autres canaux) : elle sert à choisir le seuil, à l'étape 6.
     _serie_va_anomalies, _etiquettes_va, _ = tp.injecter_anomalies(serie_va, n_evenements=12, graine=1)
-    A_va = tp.fenetres_glissantes(_serie_va_anomalies, FENETRE_ANOMALIE, pas=12).astype(np.float32)
-    y_anomalie_va = (tp.fenetres_glissantes(_etiquettes_va, FENETRE_ANOMALIE, pas=12).sum(axis=1) > 0).astype(int)
+    A_va = tp.fenetres_glissantes(_serie_va_anomalies, FENETRE_ANOMALIE, pas=PAS_EVALUATION).astype(np.float32)
+    y_anomalie_va = (tp.fenetres_glissantes(_etiquettes_va, FENETRE_ANOMALIE, pas=PAS_EVALUATION).sum(axis=1) > 0).astype(int)
     _fig, _ax = plt.subplots(figsize=(9, 2.8))
     _ax.plot(serie_te_anomalies[:, -1], lw=0.6, label="OT (test, après injection)")
     for _e in evenements:
@@ -818,7 +925,16 @@ def _(mo, np, plt, serie_te, serie_tr, serie_va, tp):
         _fig,
         tp.tableau(evenements, mo),
     ])
-    return A_te, A_tr, A_va, y_anomalie, y_anomalie_va
+    return (
+        A_te,
+        A_tr,
+        A_va,
+        FENETRE_ANOMALIE,
+        PAS_EVALUATION,
+        evenements,
+        y_anomalie,
+        y_anomalie_va,
+    )
 
 
 @app.cell(hide_code=True)
@@ -867,14 +983,18 @@ def _(A_tr, AutoencodeurConv, bouton_ae, mo, plt, torch, tp):
     mo.stop(not (tp.lance(bouton_ae) or _chemin.exists()), mo.md("Cliquez pour lancer (moins de 30 secondes)."))
     tp.fixer_graine(0)   # avant la création du modèle : ses poids initiaux en dépendent
     autoencodeur = AutoencodeurConv(A_tr.shape[2])
-    if tp.lance(bouton_ae):
-        autoencodeur, _pertes = tp.entrainer_autoencodeur(
-            autoencodeur, A_tr, epoques=30, progression=lambda it: mo.status.progress_bar(it, title="Autoencodeur"))
-        torch.save({"etat": autoencodeur.state_dict(), "pertes": _pertes}, _chemin)
+    # En exécution automatique (export), on recharge l'autoencodeur déjà entraîné au lieu de refaire l'entraînement.
+    if tp.lance(bouton_ae) and not (tp.AUTO and _chemin.exists()):
+        with tp.Chrono() as _chrono:
+            autoencodeur, _pertes = tp.entrainer_autoencodeur(
+                autoencodeur, A_tr, epoques=30, progression=lambda it: mo.status.progress_bar(it, title="Autoencodeur"))
+        duree_autoencodeur = _chrono.secondes
+        torch.save({"etat": autoencodeur.state_dict(), "pertes": _pertes, "duree": duree_autoencodeur}, _chemin)
     else:
         _sauvegarde = torch.load(_chemin, map_location="cpu")
         autoencodeur.load_state_dict(_sauvegarde["etat"])
         _pertes = _sauvegarde["pertes"]
+        duree_autoencodeur = _sauvegarde.get("duree", float("nan"))  # absente des sauvegardes plus anciennes
     autoencodeur = autoencodeur.to(tp.appareil()).eval()
     _fig, _ax = plt.subplots(figsize=(5, 2.4))
     _ax.plot(_pertes)
@@ -882,7 +1002,7 @@ def _(A_tr, AutoencodeurConv, bouton_ae, mo, plt, torch, tp):
     _ax.set_ylabel("erreur de reconstruction")
     _fig.tight_layout()
     _fig
-    return (autoencodeur,)
+    return autoencodeur, duree_autoencodeur
 
 
 @app.cell(hide_code=True)
@@ -899,11 +1019,17 @@ def _(mo):
 
 
 @app.cell
-def _(torch):
+def exercice_erreur(torch):
     def erreur_reconstruction(modele, X):
         """Une erreur quadratique moyenne par fenêtre : tableau numpy de forme (N,)."""
-        # TODO 7
-        raise NotImplementedError("À compléter")
+        # Les données vont sur l'appareil des poids du modèle (CPU par défaut s'il n'a pas de paramètre).
+        parametre = next(modele.parameters(), None)
+        appareil = parametre.device if parametre is not None else torch.device("cpu")
+        x = torch.as_tensor(X, dtype=torch.float32, device=appareil)  # (N, temps, canaux)
+        with torch.no_grad():  # évaluation seulement : inutile de garder les gradients
+            reconstruction = modele(x)
+        # Moyenne sur toutes les dimensions sauf la première (le temps et les canaux) : un score par fenêtre.
+        return ((reconstruction - x) ** 2).flatten(1).mean(dim=1).cpu().numpy()
     return (erreur_reconstruction,)
 
 
@@ -931,11 +1057,17 @@ def _(mo):
 
 
 @app.cell
-def _(np):
+def exercice_precision_rappel(np):
     def precision_rappel(scores, etiquettes, seuil):
         """Renvoie (precision, rappel) pour les alertes scores > seuil."""
-        # TODO 8
-        raise NotImplementedError("À compléter")
+        alertes = np.asarray(scores) > seuil  # inégalité stricte, comme dans l'énoncé
+        anomalies = np.asarray(etiquettes) == 1
+        vraies_alertes = int((alertes & anomalies).sum())
+        n_alertes, n_anomalies = int(alertes.sum()), int(anomalies.sum())
+        # 0 quand le dénominateur est nul : aucune alerte levée, ou aucune anomalie à trouver.
+        precision = vraies_alertes / n_alertes if n_alertes else 0.0
+        rappel = vraies_alertes / n_anomalies if n_anomalies else 0.0
+        return precision, rappel
     return (precision_rappel,)
 
 
@@ -971,11 +1103,14 @@ def _(
     ok_todo8,
     plt,
     precision_rappel,
+    time,
     tp,
     y_anomalie,
 ):
     tp.bloquer_si(not (ok_todo7 and ok_todo8), mo, "Terminez les TODO 7 et 8 pour comparer les détecteurs.")
+    _debut = time.perf_counter()
     scores_anomalie = {"Autoencodeur (deep learning)": erreur_reconstruction(autoencodeur, A_te)}
+    ms_par_fenetre_ae = (time.perf_counter() - _debut) * 1000 / len(A_te)  # temps d'inférence, pour la fiche
     scores_anomalie.update(tp.scores_classiques(A_tr, A_te))
     scores_validation = erreur_reconstruction(autoencodeur, A_va)     # pour choisir le seuil d'alerte, à l'étape 6
     _fig, _ax = plt.subplots(figsize=(4.6, 3.6))
@@ -991,7 +1126,7 @@ def _(
     _ax.legend(fontsize=7)
     _fig.tight_layout()
     mo.hstack([_fig, tp.tableau(_table, mo)], justify="start", gap=2, widths=[1, 1.4])
-    return scores_anomalie, scores_validation
+    return ms_par_fenetre_ae, scores_anomalie, scores_validation
 
 
 @app.cell(hide_code=True)
@@ -1108,20 +1243,95 @@ def _(mo, np, plt, scores_anomalie, scores_validation, seuil_centile):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :**
+def choix_seuil_anomalie(
+    A_te,
+    FENETRE_ANOMALIE,
+    PAS_EVALUATION,
+    evenements,
+    mo,
+    np,
+    scores_anomalie,
+    scores_validation,
+    y_anomalie,
+    y_anomalie_va,
+):
+    _s, _sv = scores_anomalie["Autoencodeur (deep learning)"], scores_validation
+    # Tous les centiles, et pas seulement la plage du curseur (50 à 99) : l'optimum peut être plus bas.
+    _centiles = np.arange(1, 100)
 
-    1. Quel seuil retiendriez-vous si une panne de transformateur coûte 50 fois plus cher qu'un déplacement
-       inutile ? Et si l'équipe ne peut traiter que deux alertes par semaine ?
-    2. Le seuil choisi sur la validation donne-t-il, sur le test, les fausses alertes et les oublis que vous
-       attendiez ? Les scores se répartissent-ils de la même façon sur les deux périodes ? Si ce n'est pas le
-       cas, que faudrait-il prévoir pour un système qui reste en service plusieurs mois ?
-    3. Quels types d'anomalies injectées sont les plus difficiles à détecter, et pourquoi ?
+    def _bilan(scores, etiquettes, seuil):
+        """(fausses alertes, anomalies manquées, nombre d'alertes) pour les alertes scores > seuil."""
+        alertes = scores > seuil
+        return int((alertes & (etiquettes == 0)).sum()), int((~alertes & (etiquettes == 1)).sum()), int(alertes.sum())
 
-    ...
+    # Cas 1 : une panne coûte 50 déplacements inutiles. Le seuil est choisi sur la validation seulement.
+    _couts = []
+    for _c in _centiles:
+        _fausses, _manquees, _ = _bilan(_sv, y_anomalie_va, np.percentile(_sv, _c))
+        _couts.append(1 * _fausses + 50 * _manquees)
+    centile_retenu = int(_centiles[int(np.argmin(_couts))])
+    seuil_anomalie = float(np.percentile(_sv, centile_retenu))
+    _fa_va, _mq_va, _ = _bilan(_sv, y_anomalie_va, seuil_anomalie)
+    _fa_te, _mq_te, _alertes_te = _bilan(_s, y_anomalie, seuil_anomalie)
+    # Cas 2 : deux alertes par semaine au plus. Chaque fenêtre est une alerte possible.
+    _fenetres_par_semaine = 7 * 24 / PAS_EVALUATION
+    _centile_capacite = 100 * (1 - 2 / _fenetres_par_semaine)
+    _seuil_capacite = np.percentile(_sv, _centile_capacite)
+    _fa_cap, _mq_cap, _alertes_cap = _bilan(_s, y_anomalie, _seuil_capacite)
+    _semaines_test = len(_s) / _fenetres_par_semaine
+    # Score d'un événement injecté : le plus haut score des fenêtres de test qui le recouvrent.
+    # Il est détecté si ce score dépasse le seuil retenu.
+    _debuts = np.arange(len(_s)) * PAS_EVALUATION  # début de chaque fenêtre de test, en heures
+    _par_type = {}
+    for _e in evenements:
+        _recouvre = (_debuts < _e["début"] + _e["durée"]) & (_debuts + FENETRE_ANOMALIE > _e["début"])
+        _par_type.setdefault(_e["type"], []).append(float(_s[_recouvre].max()))
+    # Le type le plus difficile est celui dont les événements ressortent le moins (score médian le plus bas).
+    _du_plus_discret = sorted(_par_type, key=lambda t: np.median(_par_type[t]))
+    # Ordre de grandeur : si le signal normal était parfaitement reconstruit, une anomalie ajouterait au score la somme
+    # des carrés de l'écart injecté, divisée par le nombre de valeurs moyennées. Amplitudes de tp.injecter_anomalies.
+    _n_valeurs = FENETRE_ANOMALIE * A_te.shape[2]  # 48 heures × 7 canaux
+    _ajouts = {"dérive": float((np.linspace(0, 3, 24) ** 2).sum()) / _n_valeurs,  # rampe de 0 à 3 sur 24 h
+               "pic": 4 ** 2 * 2 / _n_valeurs,                                     # ±4 pendant 2 h
+               "bruit": 1.5 ** 2 * 12 / _n_valeurs}                                 # écart-type 1,5 pendant 12 h
+    _proche = abs(_fa_te - _fa_va) <= 0.25 * max(_fa_va, 1) and abs(_mq_te - _mq_va) <= 5
+    mo.md(f"""
+    **Réponse :**
+
+    1. Avec une panne 50 fois plus chère qu'un déplacement, le coût sur la validation est minimal au centile
+       **{centile_retenu}** (seuil {seuil_anomalie:.3f}){", sous la plage du curseur, qui commence à 50" if centile_retenu < 50 else ""} :
+       {_fa_va} fausses alertes et {_mq_va} fenêtres anormales manquées. Les alertes inutiles coûtent peu dans cette
+       hypothèse : mieux vaut en accepter beaucoup que manquer une panne.
+       Appliqué tel quel au test, il donne {_fa_te} fausses alertes et {_mq_te} oublis sur {int(y_anomalie.sum())} fenêtres
+       anormales, soit environ {_alertes_te / _semaines_test:.1f} alertes par semaine. Avec deux alertes par semaine au plus :
+       une fenêtre commence toutes les {PAS_EVALUATION} heures, soit {_fenetres_par_semaine:.0f} par semaine, et on ne peut
+       alerter que sur {2 / _fenetres_par_semaine:.0%} d'entre elles, d'où le centile {_centile_capacite:.0f} de la validation.
+       Sur le test, ce seuil ne déclenche que {_alertes_cap / _semaines_test:.1f} alerte par semaine et manque {_mq_cap} des
+       {int(y_anomalie.sum())} fenêtres anormales : la contrainte d'équipe se paie en oublis. Une même anomalie recouvre
+       plusieurs fenêtres consécutives ; les regrouper en une seule intervention réduirait le nombre d'alertes à traiter.
+    2. Au seuil du cas 1, la validation annonçait {_fa_va} fausses alertes et {_mq_va} oublis ; le test donne
+       {_fa_te} fausses alertes et {_mq_te} oublis : {"c'est proche" if _proche else "l'écart est net"}. Au seuil de capacité,
+       en revanche, on attendait deux alertes par semaine et le test n'en donne que {_alertes_cap / _semaines_test:.1f}. Les scores
+       ont une médiane voisine ({np.median(_sv):.3f} sur la validation, {np.median(_s):.3f} sur le test), mais pas la même queue :
+       90e centile de {np.quantile(_sv, 0.9):.3f} contre {np.quantile(_s, 0.9):.3f}. Les deux périodes n'ont ni la même saison,
+       ni les mêmes canaux touchés par les anomalies injectées. Un seuil haut, exprimé en centile d'une période, ne donne
+       donc pas le même taux d'alertes sur la suivante. Pour un service de plusieurs mois,
+       il faudrait suivre le taux d'alertes et la distribution des scores des fenêtres normales, recalculer le seuil sur une
+       période récente vérifiée, et réentraîner l'autoencodeur quand les conditions changent (saison, charge).
+    3. Au seuil du cas 1, les événements détectés sont :
+       {", ".join(f"{t} {sum(v > seuil_anomalie for v in d)}/{len(d)}" for t, d in _par_type.items())}. Au seuil de capacité,
+       beaucoup plus haut : {", ".join(f"{t} {sum(v > _seuil_capacite for v in d)}/{len(d)}" for t, d in _par_type.items())}.
+       Du plus discret au plus visible (score médian de leurs événements) :
+       {", ".join(f"{t} ({np.median(_par_type[t]):.3f})" for t in _du_plus_discret)} ; le plus difficile ici est le
+       **{_du_plus_discret[0]}**. Un ordre de grandeur l'explique : si le signal normal était parfaitement reconstruit, une
+       anomalie ajouterait au score la somme des carrés de l'écart injecté, divisée par les {_n_valeurs} valeurs d'une fenêtre.
+       Cela donne environ {_ajouts['dérive']:.2f} pour la dérive, {_ajouts['pic']:.2f} pour le pic et {_ajouts['bruit']:.2f}
+       pour le bruit, à comparer au score médian d'une fenêtre de test, {np.median(_s):.3f} : le bruit se confond vite avec
+       les fenêtres normales dès que le seuil monte. Le capteur figé n'ajoute que l'écart entre la valeur figée et ce que le
+       signal aurait fait : presque rien si le canal varie peu pendant 18 heures. Une valeur constante reste plausible et
+       facile à reconstruire.
     """)
-    return
+    return centile_retenu, seuil_anomalie
 
 
 @app.cell(hide_code=True)
@@ -1133,19 +1343,54 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
+def fiche_decision(
+    Y_te,
+    autoencodeur,
+    centile_retenu,
+    duree_autoencodeur,
+    ecart_ot,
+    mo,
+    ms_par_fenetre_ae,
+    np,
+    precision_rappel,
+    predictions_classiques,
+    scores_anomalie,
+    seuil_anomalie,
+    tableau_prevision,
+    tp,
+    y_anomalie,
+):
+    # Prévision : le tableau est trié par MAE croissante.
+    _mae = "MAE test (°C)"
+    _lignes = {r["méthode"]: r for r in tableau_prevision}
+    _naive, _ridge, _meilleur = _lignes["naïve (dernière valeur)"], _lignes["régression linéaire (Ridge)"], tableau_prevision[0]
+    _reseaux = [r for r in tableau_prevision if r["famille"] == "deep learning"]
+    _par_horizon = np.abs(predictions_classiques["régression linéaire (Ridge)"] - Y_te).mean(axis=0) * ecart_ot
+    _plus_petit_reseau = min((r["paramètres"] for r in _reseaux), default=0)
+    if _meilleur["famille"] == "classique":
+        _justifie_prevision = (f"Non : {_meilleur['méthode']} fait mieux que tous les réseaux, avec "
+                               f"{_plus_petit_reseau / max(1, _meilleur['paramètres']):.0f} fois moins de paramètres que le plus petit")
+    else:
+        _justifie_prevision = f"Oui, de justesse : {_meilleur['méthode']} devance la Ridge de {_ridge[_mae] - _meilleur[_mae]:.3f} °C"
+    # Détection : précision moyenne de chaque détecteur, puis précision et rappel au seuil retenu à l'étape 6.
+    _ap = {n: tp.bilan_detection(s, y_anomalie)["précision moyenne (AP)"] for n, s in scores_anomalie.items()}
+    _ae = "Autoencodeur (deep learning)"
+    _p, _r = precision_rappel(scores_anomalie[_ae], y_anomalie, seuil_anomalie)
+    # NaN si la sauvegarde ne contient pas la durée : on le dit plutôt que d'afficher « nan s ».
+    _duree_ae = f"{duree_autoencodeur:.0f} s" if duree_autoencodeur == duree_autoencodeur else "durée non enregistrée"
+    _duree_ridge = f"{_ridge['entraînement (s)']} s" if _ridge["entraînement (s)"] > 0 else "moins de 0,01 s"
+    mo.md(f"""
     | Rubrique | Prévision de la température | Détection d'anomalies |
     |---|---|---|
     | Problème métier | Anticiper une surchauffe du transformateur | Alerter l'opérateur sur un comportement anormal |
-    | Baseline classique et son score | ... | ... |
-    | Modèle retenu et pourquoi | ... | ... |
-    | Métrique principale et score obtenu | ... | ... |
-    | Seuil ou réglage retenu, justification métier | ... | ... |
-    | Coût (entraînement, inférence, matériel) | ... | ... |
-    | Principaux cas d'échec | ... | ... |
-    | Le deep learning est-il justifié ici ? | ... | ... |
-    | Déployable en l'état ? Sinon, que manque-t-il ? | ... | ... |
+    | Baseline classique et son score | Naïve : MAE {_naive[_mae]:.3f} °C ; Ridge : {_ridge[_mae]:.3f} °C (test, 24 heures) | ACP : AP {_ap['PCA (classique)']:.3f} ; Isolation Forest : AP {_ap['Isolation Forest (classique)']:.3f} (test, anomalies injectées) |
+    | Modèle retenu et pourquoi | {_meilleur['méthode']} : meilleure MAE du tableau{', et le plus simple' if _meilleur['famille'] == 'classique' else ''} | Autoencodeur convolutif : meilleure AP des trois détecteurs |
+    | Métrique principale et score obtenu | MAE test {_meilleur[_mae]:.3f} °C sur les 24 heures ; pour la Ridge, de {_par_horizon[0]:.2f} °C à 1 heure à {_par_horizon[-1]:.2f} °C à 24 heures | AP test {_ap[_ae]:.3f} (hasard : {y_anomalie.mean():.3f}) ; au seuil retenu, précision {_p:.0%} et rappel {_r:.0%} par fenêtre |
+    | Seuil ou réglage retenu, justification métier | 96 heures d'entrée pour prévoir les 24 suivantes, de quoi planifier la charge du lendemain ; α = 10 fourni, non réglé sur la validation | Centile {centile_retenu} des scores de validation (seuil {seuil_anomalie:.3f}) : coût minimal si une panne coûte 50 déplacements inutiles |
+    | Coût (entraînement, inférence, matériel) | Ridge : {_duree_ridge} d'entraînement et {_ridge['paramètres']} coefficients, sur CPU | Autoencodeur : {_duree_ae} d'entraînement (30 époques) et {ms_par_fenetre_ae:.2f} ms par fenêtre en inférence sur {tp.appareil()} ; {tp.nombre_parametres(autoencodeur)} paramètres |
+    | Principaux cas d'échec | Changements rapides de charge ou de météo ; l'erreur grandit avec l'horizon ; dérive saisonnière du niveau | Capteur figé, anomalies sur un canal qui varie peu, scores qui changent de distribution d'une saison à l'autre |
+    | Le deep learning est-il justifié ici ? | {_justifie_prevision} | Plutôt oui : AP {_ap[_ae]:.3f} contre {_ap['PCA (classique)']:.3f} pour l'ACP, mais sur des anomalies injectées ; à confirmer sur des anomalies réelles (étape 9, SKAB) |
+    | Déployable en l'état ? Sinon, que manque-t-il ? | Pas en l'état : un seul test de quatre mois d'hiver, pas d'intervalle d'incertitude ni de suivi de dérive ; il faut réentraîner régulièrement et valider sur plusieurs saisons | Non : anomalies injectées et seuil qui ne se transporte pas d'une période à l'autre ; il faut de vraies pannes étiquetées, un recalibrage régulier du seuil et un suivi du taux d'alertes |
     """)
     return
 
@@ -1162,13 +1407,33 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :** dans quels cas le deep learning a-t-il nettement gagné, dans quels cas la méthode
+def _(mo, scores_anomalie, tableau_prevision, tp, y_anomalie):
+    _mae = "MAE test (°C)"
+    _meilleur = tableau_prevision[0]
+    _reseaux = [r[_mae] for r in tableau_prevision if r["famille"] == "deep learning"]
+    _ap = {n: tp.bilan_detection(s, y_anomalie)["précision moyenne (AP)"] for n, s in scores_anomalie.items()}
+    mo.md(f"""
+    **Réponse :** dans quels cas le deep learning a-t-il nettement gagné, dans quels cas la méthode
     classique a-t-elle fait jeu égal ou mieux ? Proposez une règle pratique pour décider, au début d'un
     projet, s'il faut investir dans un réseau de neurones.
 
-    ...
+    Le deep learning a nettement gagné sur les images. Au TD 1, EfficientNet-B0 fine-tuné obtient 79,5 % d'accuracy au
+    test, contre 10,3 % pour HOG + couleur + SVM. Au TD 2, YOLOv8n trouve les casques avec 94 % de précision et 86 % de
+    rappel au test, contre 11 % et 7 % pour la règle de couleur, et seul un détecteur appris peut signaler une absence de
+    casque (mesures des exports `__marimo__/tp1_vision.html` et `__marimo__/tp2_detection.html`).
+
+    Sur cette série temporelle, la méthode classique fait jeu égal ou mieux. Pour la prévision, {_meilleur['méthode']}
+    obtient {_meilleur[_mae]:.3f} °C, contre {min(_reseaux, default=float('nan')):.3f} à {max(_reseaux, default=float('nan')):.3f} °C
+    pour les réseaux, et les réseaux sans normalisation par fenêtre font parfois moins bien que la prévision naïve. Pour les
+    anomalies, l'autoencodeur gagne (AP {_ap['Autoencodeur (deep learning)']:.3f} contre {_ap['PCA (classique)']:.3f} pour
+    l'ACP), mais l'écart est plus modeste et mesuré sur des anomalies injectées.
+
+    Règle pratique : commencer toujours par une baseline simple (naïve, linéaire ou règle métier) et un protocole honnête
+    (validation pour choisir, test une seule fois). Investir dans un réseau si trois conditions sont réunies : les entrées
+    sont brutes et de grande dimension (pixels, signaux nombreux) et les bons descripteurs sont difficiles à écrire à la
+    main ; on dispose d'assez de données annotées ou d'un modèle pré-entraîné proche du problème ; le gain mesuré sur la
+    validation dépasse l'incertitude de mesure et paie le coût d'entraînement, d'inférence et de maintenance. Pour une série
+    peu dimensionnelle, très régulière d'une heure à l'autre et avec peu d'historique, un modèle linéaire suffit souvent.
     """)
     return
 
