@@ -181,9 +181,90 @@ Le détail du périmètre et des contrôles est dans [SUIVI.md](SUIVI.md), les m
 
 ```bash
 uv sync --locked
+uv run --locked python verifier_installation.py --donnees
 uv run --locked python -m unittest discover -s tests -v
-uv run --locked marimo check --strict tp1_vision.py projet/brique1_classification.py tp2_detection.py tp3_series_temporelles.py tp4_foundation_models.py tp5a_graphes.py
+uv run --locked marimo check --strict tp1_vision.py projet/brique1_classification.py tp2_detection.py tp3_series_temporelles.py tp4_foundation_models.py tp5_git_python_pytorch.py tp5a_graphes.py tp5b_renforcement.py
 ```
+
+La deuxième commande télécharge les poids et les données des TD (environ 2 minutes avec une bonne connexion).
+NEU-DET, utilisé par les briques projet des TD (étape 11 des TD 1 et 2, étape 8 du TD 4), se télécharge à la main
+(voir « Données ») ; sans lui, ces cellules s'arrêtent avec un message. Les deux dernières commandes ne demandent ni données ni entraînement : elles lancent les
+contrôles fournis par le cours et les tests de régression de `tests/` (54 tests), puis vérifient la structure des
+notebooks.
+
+### Commandes TD par TD
+
+Depuis la racine du dépôt, après l'installation ci-dessus. Pour chaque TD, la première ligne lance ses tests, en
+quelques secondes. Les suivantes exécutent tout le notebook comme si l'on cliquait sur chaque bouton
+(`TP_AUTO=1`), enregistrent l'export HTML dans `__marimo__/`, puis vérifient qu'aucune cellule n'est en erreur et
+que l'export correspond au code source. Pour travailler dans un TD, `uv run marimo edit <notebook>` l'ouvre dans
+le navigateur (voir « Lancer un TD »).
+
+```bash
+# TD 1 — Vision avancée et transfer learning
+uv run --locked python -m unittest tests.test_tp1 -v
+uv run --locked python scripts/experiences_tp1.py
+TP_AUTO=1 uv run --locked marimo export html tp1_vision.py -o __marimo__/tp1_vision.html --force
+uv run --locked python scripts/verifier_exports.py __marimo__/tp1_vision.html
+
+# TD 2 — Détection et segmentation
+uv run --locked python -m unittest tests.test_tp2 -v
+YOLO_OFFLINE=1 TP_AUTO=1 uv run --locked marimo export html tp2_detection.py -o __marimo__/tp2_detection.html --force
+uv run --locked python scripts/verifier_exports.py __marimo__/tp2_detection.html
+
+# TD 3 — Séries temporelles
+uv run --locked python -m unittest tests.test_tp3 -v
+TP_AUTO=1 uv run --locked marimo export html tp3_series_temporelles.py -o __marimo__/tp3_series_temporelles.html --force
+uv run --locked python scripts/verifier_exports.py __marimo__/tp3_series_temporelles.html
+
+# TD 4 — Foundation models et IA générative
+uv run --locked python -m unittest tests.test_tp4 -v
+TP_AUTO=1 uv run --locked marimo export html tp4_foundation_models.py -o __marimo__/tp4_foundation_models.html --force
+uv run --locked python scripts/verifier_exports.py __marimo__/tp4_foundation_models.html
+
+# TD 5 — Mini-TP : Git, Python et PyTorch
+uv run --locked python -m unittest tests.test_tp5 -v
+TP_AUTO=1 uv run --locked marimo export html tp5_git_python_pytorch.py -o __marimo__/tp5_git_python_pytorch.html --force
+uv run --locked python scripts/verifier_exports.py __marimo__/tp5_git_python_pytorch.html
+
+# TD 5a — Graphes et recommandation
+uv run --locked python -m unittest tests.test_tp5a -v
+TP_AUTO=1 uv run --locked marimo export html tp5a_graphes.py -o __marimo__/tp5a_graphes.html --force
+uv run --locked python scripts/verifier_exports.py __marimo__/tp5a_graphes.html
+
+# TD 5b — Apprentissage par renforcement
+uv run --locked python -m unittest tests.test_tp5b -v
+TP_AUTO=1 uv run --locked marimo export html tp5b_renforcement.py -o __marimo__/tp5b_renforcement.html --force
+uv run --locked python scripts/verifier_exports.py __marimo__/tp5b_renforcement.html
+```
+
+Tous les TD à la suite (macOS et Linux) :
+
+```bash
+uv run --locked python scripts/experiences_tp1.py
+for td in tp1_vision tp2_detection tp3_series_temporelles tp4_foundation_models tp5_git_python_pytorch tp5a_graphes tp5b_renforcement; do
+  YOLO_OFFLINE=1 TP_AUTO=1 uv run --locked marimo export html "$td.py" -o "__marimo__/$td.html" --force
+done
+uv run --locked python scripts/verifier_exports.py __marimo__/*.html
+```
+
+Sous PowerShell, définir les variables une fois avant les exports : `$env:TP_AUTO="1"; $env:YOLO_OFFLINE="1"`.
+
+Durées mesurées sur un clone neuf (Apple M1, 16 Go), données déjà téléchargées, sans cache ni checkpoint :
+
+| TD | Notebook | Données | Première exécution complète |
+|---|---|---|---:|
+| TD 1 | `tp1_vision.py` | Oxford-IIIT Pet, NEU | 2 min (`experiences_tp1.py`) + 1 min 40 (export) |
+| TD 2 | `tp2_detection.py` | Construction-PPE, NEU | 1 min |
+| TD 3 | `tp3_series_temporelles.py` | ETTh1, SKAB | 3 min |
+| TD 4 | `tp4_foundation_models.py` | Construction-PPE, Fashion-MNIST, NEU | 1 min 10 |
+| TD 5, mini-TP | `tp5_git_python_pytorch.py` | digits (scikit-learn) | 5 s |
+| TD 5a | `tp5a_graphes.py` | Cora | 2 min |
+| TD 5b | `tp5b_renforcement.py` | aucune (Gymnasium) | 1 min 25 |
+
+Aux exports suivants, les TD 1 à 3 rechargent leurs checkpoints (`sorties/`) et leurs caches (`cache/`). Les TD 4,
+5a et 5b relancent leurs calculs à chaque export, avec des graines fixées : leurs durées restent proches de celles
+du tableau.
 
 Pour reproduire les expériences Oxford : le chargement habituel télécharge les données. Si le serveur Oxford
 interrompt la connexion, `uv run --locked python scripts/preparer_oxford_miroir.py` utilise une copie
@@ -239,6 +320,12 @@ prévisions manquent dans `cache/`. Les seuils sont choisis sur la validation pa
 notebooks, puis mesurés une seule fois sur le test. Le mode `TP_MODE_TEST=1` ne fournit pas de données
 synthétiques pour ces deux TD : seuls DeepLab (TD 2, poids aléatoires) et les caches (suffixe `_test`) changent.
 
+Sur un clone neuf, `tp.preparer_construction_ppe()` télécharge la version de novembre 2026 de Construction-PPE
+(700 / 100 / 200 images, 12 classes), celle que décrit l'énoncé actuel du TD 2. Le TD 2 s'exécute alors sans
+erreur, mais ses mesures diffèrent de l'export versionné, fait sur l'ancienne copie (`donnees/construction-ppe-ancienne-td2/`)
+avant la mise à jour de l'énoncé : `scripts/verifier_exports.py` le signale comme obsolète tant qu'il n'est
+pas réexporté.
+
 ### TD 4 et TD 5a
 
 Le TD 4 utilise la nouvelle version de Construction-PPE (700 / 100 / 200 images, 12 classes), téléchargée par
@@ -261,12 +348,6 @@ Les chiffres `digits` sont livrés avec scikit-learn : rien à télécharger, et
 secondes sur CPU. Les étapes 1 et 4 (Git à plusieurs, conflit, pull request) se font dans un terminal et sur
 GitHub, sur le dépôt du groupe : elles ne laissent pas de trace dans ce dépôt.
 
-```bash
-uv run --locked python -m unittest tests.test_tp5 -v
-TP_AUTO=1 uv run --locked marimo export html tp5_git_python_pytorch.py -o __marimo__/tp5_git_python_pytorch.html --force
-uv run --locked python scripts/verifier_exports.py __marimo__/tp5_git_python_pytorch.html
-```
-
 La cellule `formes` ne dépend d'aucune autre cellule : marimo l'enregistre comme fonction (`@app.function`),
 et le notebook la garde sous cette forme pour que l'export reste identique au code source.
 
@@ -276,12 +357,6 @@ CartPole et MountainCar sont fournis par Gymnasium : rien à télécharger. Avec
 toujours vrai : les quatre entraînements (Q-learning, DQN, PPO, PPO sur MountainCar) sont relancés à chaque export,
 environ 1 min 30 sur CPU (Apple M1). Les graines sont fixées : deux exports donnent les mêmes scores, seules les
 durées changent.
-
-```bash
-uv run --locked python -m unittest tests.test_tp5b -v
-TP_AUTO=1 uv run --locked marimo export html tp5b_renforcement.py -o __marimo__/tp5b_renforcement.html --force
-uv run --locked python scripts/verifier_exports.py __marimo__/tp5b_renforcement.html
-```
 
 L'expérience sur `gamma` et `alpha` (étape 3) est un formulaire à valider à la main : dans l'export automatique,
 sa cellule affiche « Réglez les curseurs puis validez. ».

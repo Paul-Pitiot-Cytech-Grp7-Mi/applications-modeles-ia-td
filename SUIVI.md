@@ -192,6 +192,12 @@ tests fournis, `pyproject.toml` et `uv.lock` sont ceux de l'enseignant.
 - Exports réels avec `TP_AUTO=1`, puis `scripts/verifier_exports.py` : 41 cellules pour le mini-TP, 58 pour le TD 5b,
   aucune erreur.
 - TD 5b exporté deux fois : mêmes scores à chaque fois (graines fixées), seules les durées changent.
+- Clone neuf de la branche dans un dossier temporaire, environnement neuf (`uv sync --locked`), README suivi à la
+  lettre : `verifier_installation.py --donnees` (téléchargements réussis, Oxford compris), 54 tests, `marimo check
+  --strict` sur les sept notebooks, tests TD par TD, `scripts/experiences_tp1.py`, puis exports des sept TD sans
+  cache ni checkpoint et `scripts/verifier_exports.py` : aucune erreur. NEU-DET est copié à la main dans
+  `donnees/NEU/`, comme le demande le README. TD 1, 3, 4 et 5a, mini-TP et TD 5b : mêmes mesures que les exports
+  versionnés (durées exceptées).
 - TD 1 à 5a réexécutés avec `TP_AUTO=1` (et `YOLO_OFFLINE=1`) vers un dossier temporaire, avec les données et caches
   locaux : aucune erreur de cellule. Les exports versionnés ne sont pas remplacés.
 - Matériel : Apple M1, 16 Go, CPU.
@@ -204,6 +210,9 @@ tests fournis, `pyproject.toml` et `uv.lock` sont ceux de l'enseignant.
   du sujet n'est pas intégrée ici.
 - Au TD 5b, `tp.lance()` vaut toujours vrai avec `TP_AUTO=1` : l'export relance les quatre entraînements au lieu de
   relire `cache/` (environ 1 min 30).
+- L'export versionné du TD 2 a été fait sur l'ancienne version de Construction-PPE, avant la mise à jour de l'énoncé
+  fusionnée le 23 novembre : `scripts/verifier_exports.py` le juge obsolète. Il n'est pas réexporté. Sur le clone
+  neuf, le TD 2 s'exécute sans erreur sur la nouvelle version, avec d'autres mesures.
 
 ### Limites
 
