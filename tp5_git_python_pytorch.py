@@ -331,9 +331,22 @@ def _(mo):
 @app.cell
 def _(mo):
     mo.md(r"""
-    **Votre réponse :**
+    **Réponse :**
 
-    ...
+    - **Les données** sont lourdes (environ 650 Mo pour Construction-PPE) et ne changent pas. Git garde une copie
+      de chaque version dans chaque clone, pour toujours, même après suppression : le dépôt deviendrait énorme.
+      GitHub refuse de toute façon les fichiers de plus de 100 Mo. Les données ont aussi leur propre licence.
+    - **`.venv/`** dépend de la machine : système, processeur, chemins absolus. Copié chez un autre membre, il ne
+      fonctionnerait pas. Il se recrée à l'identique à partir de `pyproject.toml` et `uv.lock`, qui, eux, sont
+      versionnés.
+    - **Les poids** sont de gros fichiers binaires. Git ne sait pas les comparer ligne à ligne, et chaque
+      réentraînement en ajouterait une copie complète à l'historique. Ils se régénèrent par l'entraînement.
+
+    Pour les obtenir : `uv sync` recrée l'environnement exact. Les données et les poids pré-entraînés se
+    téléchargent par le code, depuis leur source (`verifier_installation.py --donnees`, `outils/tp_utils.py`). Un
+    modèle entraîné par le groupe se dépose ailleurs (release GitHub, comme les données du cours, ou un espace
+    partagé), et le dépôt contient la commande qui le télécharge. Seuls les petits modèles fournis par le cours
+    (`modeles/tp2_*.pt`, `modeles/tp4_*.pt`, quelques Mo) sont versionnés.
     """)
     return
 
@@ -360,13 +373,16 @@ def _(mo):
     return
 
 
-@app.cell
-def _():
-    def formes():
-        """Vos réponses : un tuple par question."""
-        # TODO 1
-        raise NotImplementedError("À compléter")
-    return (formes,)
+@app.function
+def formes():
+    """Vos réponses : un tuple par question."""
+    return {
+        "a": (8, 8),           # une seule image : il reste ses deux axes de pixels
+        "b": (1797, 64),       # chaque image aplatie en 8 x 8 = 64 valeurs
+        "c": (8, 8),           # moyenne sur l'axe des images : une image moyenne
+        "d": (1797,),          # moyenne sur les deux axes des pixels : une valeur par image
+        "e": (1797, 1, 8, 8),  # None insère un axe de taille 1 (le canal)
+    }
 
 
 @app.cell(hide_code=True)
@@ -415,11 +431,13 @@ def _(mo):
 
 
 @app.cell
-def _(np):
+def exercice_normalisation(np):
     def normaliser(X_train, X):
         """Centre et réduit chaque colonne de X avec la moyenne et l'écart-type de X_train."""
-        # TODO 2
-        raise NotImplementedError("À compléter")
+        moyenne = X_train.mean(axis=0)
+        ecart_type = X_train.std(axis=0)
+        ecart_type = np.where(ecart_type == 0, 1.0, ecart_type)  # pixel constant : pas de division par zéro
+        return (X - moyenne) / ecart_type  # nouveau tableau : X n'est pas modifié
     return (normaliser,)
 
 
@@ -444,16 +462,14 @@ def _(mo):
 
 
 @app.cell
-def _(nn):
+def exercice_classifieur(nn):
     class Classifieur(nn.Module):
         def __init__(self):
             super().__init__()
-            # TODO 3 : définissez les couches
-            raise NotImplementedError("À compléter")
+            self.couches = nn.Sequential(nn.Linear(64, 32), nn.ReLU(), nn.Linear(32, 10))
 
         def forward(self, x):  # x : (n, 64)
-            # TODO 3 : renvoyez les scores, de forme (n, 10)
-            raise NotImplementedError("À compléter")
+            return self.couches(x)  # (n, 10) : un score par chiffre, sans softmax
     return (Classifieur,)
 
 
@@ -502,11 +518,18 @@ def _(mo):
 
 
 @app.cell
-def _(np):
+def exercice_une_epoque(np):
     def une_epoque(modele, chargeur, critere, optimiseur):
         """Parcourt une fois les données d'entraînement. Renvoie la moyenne des pertes des lots."""
-        # TODO 4
-        raise NotImplementedError("À compléter")
+        modele.train()
+        pertes = []
+        for x, y in chargeur:
+            optimiseur.zero_grad()  # sinon les gradients s'additionnent d'un lot à l'autre
+            perte = critere(modele(x), y)
+            perte.backward()
+            optimiseur.step()
+            pertes.append(perte.item())
+        return float(np.mean(pertes))
     return (une_epoque,)
 
 
@@ -530,11 +553,16 @@ def _(mo):
 
 
 @app.cell
-def _(torch):
+def exercice_evaluer(torch):
     def evaluer(modele, chargeur):
         """Taux de bonnes réponses du modèle sur les données du chargeur."""
-        # TODO 5
-        raise NotImplementedError("À compléter")
+        modele.eval()  # dropout désactivé
+        bonnes, total = 0, 0
+        with torch.no_grad():
+            for x, y in chargeur:
+                bonnes += int((modele(x).argmax(dim=1) == y).sum())
+                total += len(y)
+        return bonnes / total
     return (evaluer,)
 
 
@@ -571,20 +599,20 @@ def _(Classifieur, LogisticRegression, X_tr, X_va, chargeur, chargeur_val, evalu
         _scores.append(evaluer(modele, chargeur_val))
     score_final = _scores[-1]
     _reference = LogisticRegression(max_iter=2000).fit(normaliser(X_tr, X_tr), y_tr)
-    _score_reference = _reference.score(normaliser(X_tr, X_va), y_va)
+    score_reference = _reference.score(normaliser(X_tr, X_va), y_va)  # pour la réponse
     _fig, (_a1, _a2) = plt.subplots(1, 2, figsize=(9, 3))
     _a1.plot(range(1, 31), _pertes)
     _a1.set_xlabel("époque")
     _a1.set_ylabel("perte d'entraînement")
     _a2.plot(range(1, 31), _scores, label="votre réseau")
-    _a2.axhline(_score_reference, color="gray", linestyle="--", label="régression logistique")
+    _a2.axhline(score_reference, color="gray", linestyle="--", label="régression logistique")
     _a2.set_xlabel("époque")
     _a2.set_ylabel("bonnes réponses en validation")
     _a2.legend(loc="lower right")
     _fig.tight_layout()
     mo.vstack([_fig, mo.md(f"Validation après 30 époques : réseau {score_final:.1%}, "
-                           f"régression logistique {_score_reference:.1%}.")])
-    return modele, score_final
+                           f"régression logistique {score_reference:.1%}.")])
+    return modele, score_final, score_reference
 
 
 @app.cell(hide_code=True)
@@ -597,11 +625,24 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :**
+def _(mo, np, score_final, score_reference, y_va):
+    _n = len(y_va)
+    _ecart = round((score_reference - score_final) * _n)  # en nombre d'images
+    _marge = 1.96 * np.sqrt(score_final * (1 - score_final) / _n)
+    mo.md(f"""
+    **Réponse :** non. Le réseau obtient {score_final:.1%} en validation, la régression logistique
+    {score_reference:.1%}. L'écart vaut {_ecart} images sur {_n}. Sur ces petites images normalisées, les chiffres
+    sont presque séparables par un modèle linéaire : la couche cachée n'apporte rien de visible.
 
-    ...
+    Cet écart est du même ordre que l'incertitude de la mesure : avec {_n} images, l'intervalle à 95 % fait
+    environ ± {100 * _marge:.1f} points. Avant de conclure, il faudrait :
+
+    1. relancer le réseau avec plusieurs graines (initialisation et ordre des lots), et comparer l'écart à la
+       variation d'une graine à l'autre ;
+    2. régler les deux modèles de la même façon sur la validation : nombre d'époques et taux d'apprentissage pour
+       le réseau, régularisation `C` pour la régression logistique ;
+    3. mesurer une seule fois les deux modèles retenus sur un test mis de côté. Ici, la validation sert à la fois à
+       suivre l'entraînement et à comparer : elle n'est plus indépendante.
     """)
     return
 
@@ -619,14 +660,14 @@ def _(mo):
 
 
 @app.cell
-def _(Classifieur, torch):
+def exercice_sauvegarde(Classifieur, torch):
     def sauver(modele, chemin):
-        # TODO 6
-        raise NotImplementedError("À compléter")
+        torch.save(modele.state_dict(), chemin)  # les poids seuls, pas l'objet Python
 
     def recharger(chemin):
-        # TODO 6
-        raise NotImplementedError("À compléter")
+        modele = Classifieur()
+        modele.load_state_dict(torch.load(chemin, map_location="cpu"))
+        return modele.eval()  # prêt à prédire
     return recharger, sauver
 
 
@@ -668,12 +709,25 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :**
+def _(load_digits, mo, modele, torch):
+    _images = torch.tensor(load_digits().images[:32], dtype=torch.float32)  # (32, 8, 8)
+    try:
+        modele(_images)
+        _message = "aucune erreur"
+    except RuntimeError as _erreur:
+        _message = str(_erreur)
+    with torch.no_grad():
+        _forme = tuple(modele(_images.reshape(len(_images), -1)).shape)
+    mo.md(f"""
+    **Réponse :** l'erreur se reproduit avec le modèle entraîné : `{_message}`.
 
-    1. ...
-    2. ...
+    1. `nn.Linear` traite le **dernier** axe comme les caractéristiques, et empile tous les autres. Le lot
+       `(32, 8, 8)` devient donc 32 x 8 = **256** lignes de **8** valeurs : les lignes de pixels de chaque image.
+       `64x32` est la matrice des poids de la première couche : 64 entrées pour 32 neurones. Pour multiplier, il
+       faudrait 8 = 64.
+    2. `x = x.reshape(len(x), -1)`, comme à la question b : chaque image devient un vecteur de 64 valeurs. Le
+       modèle renvoie alors des scores de forme {_forme}. Pour une vraie prédiction, il faut aussi normaliser ces
+       images avec les statistiques de l'entraînement, comme pendant l'apprentissage.
     """)
     return
 

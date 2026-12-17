@@ -228,6 +228,23 @@ Recommandation : part des 500 citations cachées retrouvées dans les 20 premiè
 
 Le rendu complet est dans [l'export HTML du TD 5a](__marimo__/tp5a_graphes.html).
 
+## Mini-TP du Jour 5 — Git, Python et PyTorch
+
+Mesures du 17 décembre 2026, sur CPU (Apple M1). Chiffres manuscrits `digits` de scikit-learn : 1 200 images
+d'entraînement et 597 de validation, normalisées avec les statistiques de l'entraînement (3 pixels constants).
+Les six TODO passent les 23 contrôles fournis.
+
+| Modèle | Accuracy validation |
+|---|---:|
+| Régression logistique (référence) | **98,2 %** |
+| Réseau 64 → 32 → 10, 30 époques, Adam, graine 0 | 96,8 % |
+
+Le réseau ne fait pas mieux que la référence : 8 images d'écart sur 597, du même ordre que l'incertitude de la
+mesure (± 1,4 point à 95 %), avec un seul entraînement. Le modèle rechargé depuis ses poids (`state_dict`)
+obtient le même score. L'erreur de forme de l'énoncé (`256x8 and 64x32`) est reproduite dans le notebook.
+
+Le rendu complet est dans [l'export HTML du mini-TP](__marimo__/tp5_git_python_pytorch.html).
+
 ## Vérifications et limites
 
 Les tests fournis sont inchangés. Les tests de régression couvrent notamment les données grises/RGBA,

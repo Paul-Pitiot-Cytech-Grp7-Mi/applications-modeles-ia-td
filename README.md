@@ -135,6 +135,7 @@ git push
 | SKAB (capteurs d'une pompe) | Projet, brique 3 | Téléchargé automatiquement |
 | Fashion-MNIST (vêtements) | TD 4, pour aller plus loin | Téléchargé automatiquement |
 | Cora (articles scientifiques et citations) | TD 5a | Téléchargé automatiquement |
+| digits (chiffres manuscrits de 8 x 8 pixels) | TD 5, mini-TP | Aucune donnée : livré avec scikit-learn |
 | CartPole, MountainCar (simulateurs) | TD 5b | Aucune donnée : fournis par la bibliothèque Gymnasium |
 | NEU-DET, défauts de surface d'acier | Projet, briques 1, 2 et 4 | Rechercher « NEU-DET » sur Kaggle (compte gratuit) : choisir une version qui contient les images **et** les annotations `.xml`, et décompresser le tout dans `donnees/NEU/` |
 
@@ -171,7 +172,8 @@ qui montrent ce que vous avez obtenu.
 
 Le TP 1 et son prolongement `projet/brique1_classification.py` sont implémentés, ainsi que les TD 2
 (`tp2_detection.py`) et 3 (`tp3_series_temporelles.py`), récupérés le 9 novembre 2026 depuis le dépôt de
-l'enseignant, et les TD 4 (`tp4_foundation_models.py`) et 5a (`tp5a_graphes.py`), récupérés le 23 novembre 2026.
+l'enseignant, et les TD 4 (`tp4_foundation_models.py`) et 5a (`tp5a_graphes.py`), récupérés le 23 novembre 2026,
+ainsi que le mini-TP du Jour 5 (`tp5_git_python_pytorch.py`), récupéré le 17 décembre 2026.
 Le TD 5b, le sujet du projet (`projet/SUJET.md`) et la brique 2 restent à traiter.
 Le détail du périmètre et des contrôles est dans [SUIVI.md](SUIVI.md), les mesures dans
 [RESULTATS.md](RESULTATS.md), et les règles de contribution dans [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -251,6 +253,21 @@ uv run --locked python scripts/verifier_exports.py __marimo__/tp4_foundation_mod
 
 Les réponses sont calculées à partir des résultats. Au TD 4, la formulation des classes est choisie sur les
 vignettes de réglage, puis mesurée une seule fois sur les vignettes mises de côté.
+
+### Mini-TP du Jour 5
+
+Les chiffres `digits` sont livrés avec scikit-learn : rien à télécharger, et le notebook s'exécute en quelques
+secondes sur CPU. Les étapes 1 et 4 (Git à plusieurs, conflit, pull request) se font dans un terminal et sur
+GitHub, sur le dépôt du groupe : elles ne laissent pas de trace dans ce dépôt.
+
+```bash
+uv run --locked python -m unittest tests.test_tp5 -v
+TP_AUTO=1 uv run --locked marimo export html tp5_git_python_pytorch.py -o __marimo__/tp5_git_python_pytorch.html --force
+uv run --locked python scripts/verifier_exports.py __marimo__/tp5_git_python_pytorch.html
+```
+
+La cellule `formes` ne dépend d'aucune autre cellule : marimo l'enregistre comme fonction (`@app.function`),
+et le notebook la garde sous cette forme pour que l'export reste identique au code source.
 
 ## Licences
 

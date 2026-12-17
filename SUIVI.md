@@ -165,3 +165,34 @@ dans `tp2_detection.py` (cellule de segmentation) : ma version est gardée. `out
   la classe y est annotée, même pour une seule personne.
 - Le TD 2 a été fait sur l'ancienne version de Construction-PPE. Le code fusionné et le modèle fourni attendent
   la nouvelle : ses résultats ne sont pas recalculés.
+
+## Mini-TP du Jour 5 et TD 5b (17 décembre 2026, branche `tp5-tp5b`)
+
+État initial : branche `tp4-tp5a`. Deux réexports HTML non commités (TD 1 et TD 4, seuls des identifiants
+aléatoires et des durées changent) sont mis de côté avec `git stash`, sans être supprimés. Fusion de `prof/main`
+(commit `718b548` : mini-TP du Jour 5, corrigés du Jour 5, cours du Jour 5 mis à jour, `outils/` complété).
+Le projet est traité dans un autre dépôt : `projet/`, `cours/Projet_Usine_4.0_sujet.pdf` et les renvois au projet
+dans les énoncés des TD 1 à 4 gardent leur version actuelle. Mes TD 1 à 5a ne sont pas modifiés ; `outils/`, les
+tests fournis, `pyproject.toml` et `uv.lock` sont ceux de l'enseignant.
+
+### Critères de réussite
+
+- [x] Mini-TP : TODO 1 à 6 (formes, normalisation, classifieur, époque, évaluation, sauvegarde) ; les 23 contrôles fournis passent.
+- [x] Mini-TP : réponses calculées à partir des mesures ; export réel `__marimo__/tp5_git_python_pytorch.html` sans erreur.
+- [ ] Mini-TP, étapes 1 et 4 (dépôt du groupe, conflit, pull request) : à faire sur le dépôt du groupe, hors de ce dépôt.
+
+### Commandes exécutées
+
+- `uv run --locked python -m unittest discover -s tests -v` : 50 tests réussis (dont `tests/test_tp5.py`).
+- `uv run --locked marimo check --strict tp5_git_python_pytorch.py` : réussi.
+- Export réel avec `TP_AUTO=1`, puis `scripts/verifier_exports.py` : 41 cellules, aucune erreur.
+- TD 1 à 5a réexécutés avec `TP_AUTO=1` (et `YOLO_OFFLINE=1`) vers un dossier temporaire, avec les données et caches
+  locaux : aucune erreur de cellule. Les exports versionnés ne sont pas remplacés.
+- Matériel : Apple M1, 16 Go, CPU.
+
+### Écarts constatés
+
+- marimo enregistre une cellule qui ne contient qu'une fonction sans dépendance sous la forme `@app.function`. La
+  cellule `formes` du mini-TP est écrite ainsi ; sinon `scripts/verifier_exports.py` juge l'export obsolète.
+- Le mini-TP renvoie à `projet/SUJET.md` pour la ligne d'import des TD copiés dans le dépôt du groupe : cette version
+  du sujet n'est pas intégrée ici.
