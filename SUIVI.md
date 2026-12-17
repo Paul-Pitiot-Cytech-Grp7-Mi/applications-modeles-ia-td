@@ -54,8 +54,8 @@ ne disposent que d'un modèle générique et restent hors de ce périmètre.
 
 ## Limites et reprise
 
-Les TD 2, 3, 4 et 5a sont traités (voir les dernières sections) ; le TD 5b, le sujet du projet et la brique 2
-restent à traiter, et le TD 6 n'est pas encore publié.
+Les TD 2, 3, 4, 5a et 5b et le mini-TP du Jour 5 sont traités (voir les dernières sections) ; le projet Usine 4.0
+est traité dans un autre dépôt, et le TD 6 n'est pas encore publié.
 Les options « pour aller plus loin » du TP 1 sont facultatives et ne sont pas incluses.
 Les données, caches et checkpoints restent disponibles localement dans les dossiers ignorés par Git.
 Les exports HTML réels sont versionnables ; les commandes de reproduction figurent dans les README.
@@ -180,12 +180,18 @@ tests fournis, `pyproject.toml` et `uv.lock` sont ceux de l'enseignant.
 - [x] Mini-TP : TODO 1 à 6 (formes, normalisation, classifieur, époque, évaluation, sauvegarde) ; les 23 contrôles fournis passent.
 - [x] Mini-TP : réponses calculées à partir des mesures ; export réel `__marimo__/tp5_git_python_pytorch.html` sans erreur.
 - [ ] Mini-TP, étapes 1 et 4 (dépôt du groupe, conflit, pull request) : à faire sur le dépôt du groupe, hors de ce dépôt.
+- [x] TD 5b : TODO 1 à 3 (politique epsilon-gloutonne, mise à jour du Q-learning, cibles de DQN) ; les 12 contrôles fournis passent.
+- [x] TD 5b : trois essais par méthode (table, DQN, PPO), PPO sur MountainCar ; réponses et fiche calculées à partir des mesures.
+- [x] Export réel `__marimo__/tp5b_renforcement.html` sans erreur.
 
 ### Commandes exécutées
 
-- `uv run --locked python -m unittest discover -s tests -v` : 50 tests réussis (dont `tests/test_tp5.py`).
-- `uv run --locked marimo check --strict tp5_git_python_pytorch.py` : réussi.
-- Export réel avec `TP_AUTO=1`, puis `scripts/verifier_exports.py` : 41 cellules, aucune erreur.
+- `uv run --locked python -m unittest discover -s tests -v` : 54 tests réussis (dont `tests/test_tp5.py` et
+  `tests/test_tp5b.py`).
+- `uv run --locked marimo check --strict tp5_git_python_pytorch.py tp5b_renforcement.py` : réussi.
+- Exports réels avec `TP_AUTO=1`, puis `scripts/verifier_exports.py` : 41 cellules pour le mini-TP, 58 pour le TD 5b,
+  aucune erreur.
+- TD 5b exporté deux fois : mêmes scores à chaque fois (graines fixées), seules les durées changent.
 - TD 1 à 5a réexécutés avec `TP_AUTO=1` (et `YOLO_OFFLINE=1`) vers un dossier temporaire, avec les données et caches
   locaux : aucune erreur de cellule. Les exports versionnés ne sont pas remplacés.
 - Matériel : Apple M1, 16 Go, CPU.
@@ -196,3 +202,12 @@ tests fournis, `pyproject.toml` et `uv.lock` sont ceux de l'enseignant.
   cellule `formes` du mini-TP est écrite ainsi ; sinon `scripts/verifier_exports.py` juge l'export obsolète.
 - Le mini-TP renvoie à `projet/SUJET.md` pour la ligne d'import des TD copiés dans le dépôt du groupe : cette version
   du sujet n'est pas intégrée ici.
+- Au TD 5b, `tp.lance()` vaut toujours vrai avec `TP_AUTO=1` : l'export relance les quatre entraînements au lieu de
+  relire `cache/` (environ 1 min 30).
+
+### Limites
+
+- Trois essais seulement par méthode au TD 5b, et une seule graine au mini-TP : les écarts mesurés restent indicatifs.
+- Au TD 5b, la réponse sur `k` et celle sur les trajectoires des agents rejouent des épisodes dans leur cellule
+  (quelques secondes).
+- L'expérience sur `gamma` et `alpha` est un formulaire : elle n'est pas exécutée dans l'export automatique.

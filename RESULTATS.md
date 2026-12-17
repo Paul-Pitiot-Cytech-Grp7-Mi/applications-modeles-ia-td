@@ -245,6 +245,34 @@ obtient le même score. L'erreur de forme de l'énoncé (`256x8 and 64x32`) est 
 
 Le rendu complet est dans [l'export HTML du mini-TP](__marimo__/tp5_git_python_pytorch.html).
 
+## TD 5b — Apprentissage par renforcement
+
+Mesures du 17 décembre 2026, sur CPU (Apple M1). Gymnasium 1.4.0, Stable-Baselines3 2.9.0. Les trois TODO passent
+les 12 contrôles fournis. Trois essais (graines 0, 1 et 2) par méthode apprise. Scores sans exploration, sur
+10 épisodes qui n'ont servi à choisir aucun modèle (20 épisodes pour le hasard et les règles), maximum 500.
+
+| Méthode (CartPole) | Interactions | Score final | Entraînement par essai |
+|---|---:|---:|---:|
+| Hasard | 0 | 22 | — |
+| Règle : pousser du côté où le mât penche | 0 | 44 | — |
+| Règle avec anticipation (k = 0,25) | 0 | **500** | — |
+| Q-learning tabulaire | 60 000 | 145 (de 127 à 173) | 1 s |
+| DQN, dernier réseau | 30 000 | 380 (de 140 à 500) | 14 s |
+| DQN, meilleur réseau conservé | 30 000 | **500** (3 essais) | 14 s |
+| PPO (Stable-Baselines3) | 30 000 | **500** (3 essais) | 8 s |
+
+La règle avec anticipation atteint 500 dès k = 0,05, et jusqu'à k = 0,65. La table ne visite que 13 % de ses
+2 304 états. DQN est instable : à 20 000 pas, les trois essais valent 172, 143 et 121 ; à 25 000 pas, 500, 141 et
+366. Le dernier réseau de l'essai 2 retombe à 140, son meilleur réseau conservé tient 500. PPO dépasse 450 en
+moyenne vers 23 500 pas, presque sans rechute. Sur les 10 épisodes du tableau, DQN garde le chariot à moins de
+0,13 du centre mais fait osciller le mât (jusqu'à 6,1° sur l'épisode animé) ; PPO tient le mât à moins de 1,7°
+mais laisse le chariot dériver jusqu'à 0,46 ; la règle va jusqu'à 2,19, sur un rail de ± 2,4.
+
+MountainCar : en 30 000 pas, PPO joue 153 épisodes et n'atteint jamais le sommet (score −200). La règle
+« pousser dans le sens du mouvement » arrive en 101 pas.
+
+Le rendu complet est dans [l'export HTML du TD 5b](__marimo__/tp5b_renforcement.html).
+
 ## Vérifications et limites
 
 Les tests fournis sont inchangés. Les tests de régression couvrent notamment les données grises/RGBA,
@@ -258,8 +286,8 @@ Les exports réels et synthétiques ne contiennent aucune erreur de cellule. Les
 contrôlés contre le corps exécuté du code source, en tenant compte de la sérialisation de marimo.
 Les commandes exactes de tests, compilation et contrôle sont consignées dans [SUIVI.md](SUIVI.md).
 
-Les TD 2, 3, 4 et 5a sont traités ci-dessus ; le TD 5b, le sujet du projet et la brique 2 restent à
-traiter, et le TD 6 n'est pas encore publié. Les extensions explicitement facultatives de l'étape 11
+Les TD 2, 3, 4, 5a et 5b et le mini-TP du Jour 5 sont traités ci-dessus ; le projet Usine 4.0 est traité dans
+un autre dépôt, et le TD 6 n'est pas encore publié. Les extensions explicitement facultatives de l'étape 11
 (fine-tuning DeiT et augmentations renforcées) ne font pas partie de ce périmètre.
 Les deux livrables restent des prototypes pédagogiques : une mise en service nécessiterait notamment
 des données indépendantes, une politique de rejet et des critères métier. Aucun envoi distant n'a été réalisé.

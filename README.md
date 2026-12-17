@@ -173,8 +173,9 @@ qui montrent ce que vous avez obtenu.
 Le TP 1 et son prolongement `projet/brique1_classification.py` sont implémentés, ainsi que les TD 2
 (`tp2_detection.py`) et 3 (`tp3_series_temporelles.py`), récupérés le 9 novembre 2026 depuis le dépôt de
 l'enseignant, et les TD 4 (`tp4_foundation_models.py`) et 5a (`tp5a_graphes.py`), récupérés le 23 novembre 2026,
-ainsi que le mini-TP du Jour 5 (`tp5_git_python_pytorch.py`), récupéré le 17 décembre 2026.
-Le TD 5b, le sujet du projet (`projet/SUJET.md`) et la brique 2 restent à traiter.
+ainsi que le mini-TP du Jour 5 (`tp5_git_python_pytorch.py`), récupéré le 17 décembre 2026, et le TD 5b
+(`tp5b_renforcement.py`). Le projet Usine 4.0 (sujet de novembre 2026, briques suivantes) est traité dans un autre
+dépôt : `projet/` garde ici la brique 1 et l'ancien sujet.
 Le détail du périmètre et des contrôles est dans [SUIVI.md](SUIVI.md), les mesures dans
 [RESULTATS.md](RESULTATS.md), et les règles de contribution dans [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -268,6 +269,22 @@ uv run --locked python scripts/verifier_exports.py __marimo__/tp5_git_python_pyt
 
 La cellule `formes` ne dépend d'aucune autre cellule : marimo l'enregistre comme fonction (`@app.function`),
 et le notebook la garde sous cette forme pour que l'export reste identique au code source.
+
+### TD 5b
+
+CartPole et MountainCar sont fournis par Gymnasium : rien à télécharger. Avec `TP_AUTO=1`, `tp.lance()` vaut
+toujours vrai : les quatre entraînements (Q-learning, DQN, PPO, PPO sur MountainCar) sont relancés à chaque export,
+environ 1 min 30 sur CPU (Apple M1). Les graines sont fixées : deux exports donnent les mêmes scores, seules les
+durées changent.
+
+```bash
+uv run --locked python -m unittest tests.test_tp5b -v
+TP_AUTO=1 uv run --locked marimo export html tp5b_renforcement.py -o __marimo__/tp5b_renforcement.html --force
+uv run --locked python scripts/verifier_exports.py __marimo__/tp5b_renforcement.html
+```
+
+L'expérience sur `gamma` et `alpha` (étape 3) est un formulaire à valider à la main : dans l'export automatique,
+sa cellule affiche « Réglez les curseurs puis validez. ».
 
 ## Licences
 

@@ -231,16 +231,27 @@ def _(mo, tp):
 
     score_regle_anticipee = tp.evaluer_politique(politique_regle_anticipee, 20)
     mo.md(f"Règle retenue pour la suite, avec k = 0,25 : score moyen **{score_regle_anticipee:.0f}** sur 20 épisodes.")
-    return (score_regle_anticipee,)
+    return politique_regle_anticipee, score_regle_anticipee
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :** à partir de quelle valeur de `k` la règle atteint-elle le score maximal ? Qu'a-t-il fallu
-    **savoir** sur le problème pour écrire cette règle ? Gardez votre réponse en tête : elle servira à l'étape 7.
+def _(mo, np, tp):
+    _valeurs_k = np.round(np.arange(0, 1.001, 0.05), 2)  # les positions du curseur
+    _scores_k = {float(k): tp.evaluer_politique(lambda obs, k=k: int(obs[2] + k * obs[3] > 0), 20) for k in _valeurs_k}
+    _maximum = [k for k, s in _scores_k.items() if s == 500]
+    mo.md(f"""
+    *Question : à partir de quelle valeur de `k` la règle atteint-elle le score maximal ? Qu'a-t-il fallu
+    **savoir** sur le problème pour écrire cette règle ?*
 
-    ...
+    **Réponse :** dès k = {min(_maximum):.2f}, la plus petite valeur non nulle du curseur. Sans anticipation
+    (k = 0), le mât tombe après {_scores_k[0.0]:.0f} pas en moyenne. Avec k = {min(_maximum):.2f}, il tient les 500 pas sur
+    les 20 épisodes. Le score reste à 500 jusqu'à k = {max(_maximum):.2f}, puis baisse un peu ({_scores_k[1.0]:.0f} avec
+    k = 1) : la règle réagit alors trop à la vitesse angulaire.
+
+    Il a fallu savoir quels nombres de l'état sont l'angle et la vitesse angulaire, que l'action 1 pousse à droite,
+    et qu'on rattrape le mât en poussant le chariot du côté où il penche. Il a surtout fallu savoir qu'un système
+    avec de l'inertie se pilote en anticipant : c'est le terme dérivé d'un régulateur d'automaticien. Aucune
+    interaction n'a servi à apprendre, seulement à régler k.
     """)
     return
 
@@ -292,11 +303,12 @@ def _(mo):
 
 
 @app.cell
-def _(np):
+def exercice_epsilon(np):
     def choisir_action(q_valeurs, epsilon, rng):
         """Politique epsilon-gloutonne. Renvoie le numéro (int) de l'action choisie."""
-        # TODO 1
-        raise NotImplementedError("À compléter")
+        if rng.random() < epsilon:
+            return int(rng.integers(len(q_valeurs)))  # exploration : n'importe quelle action
+        return int(np.argmax(q_valeurs))  # exploitation : la plus grande valeur
     return (choisir_action,)
 
 
@@ -330,11 +342,11 @@ def _(mo):
 
 
 @app.cell
-def _(np):
+def exercice_q_learning(np):
     def mise_a_jour_q(Q, etat, action, recompense, etat_suivant, termine, alpha, gamma):
         """Applique une étape de Q-learning à la table Q (modifiée sur place)."""
-        # TODO 2
-        raise NotImplementedError("À compléter")
+        cible = recompense if termine else recompense + gamma * np.max(Q[etat_suivant])  # pas de futur si terminé
+        Q[etat][action] += alpha * (cible - Q[etat][action])
     return (mise_a_jour_q,)
 
 
@@ -478,17 +490,44 @@ def _(
     return
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Votre réponse :**
+    **Questions**
 
     1. Sans rien connaître de la physique, la table fait-elle mieux que le hasard ? Mieux que la règle écrite à la main ?
     2. Les trois essais ne diffèrent que par leurs tirages aléatoires. Que pensez-vous de l'écart entre leurs scores ?
     3. Avec ce découpage, la table a 2 304 états. Combien en aurait-elle si l'état comptait 20 nombres découpés
        chacun en 8 intervalles ? Et si l'état était une image ? Concluez sur la limite de l'approche.
+    """)
+    return
 
-    ...
+
+@app.cell
+def _(mo, np, resultats_table, score_hasard, score_regle_angle, score_regle_anticipee, tp):
+    _s = resultats_table["scores"]
+    _n_etats = int(np.prod(tp.FORME_TABLE_Q[:-1]))
+    _chiffres_image = int(84 * 84 * np.log10(256)) + 1  # image 84 x 84 en niveaux de gris, 256 valeurs par pixel
+    _mantisse, _exposant = f"{8.0 ** 20:.1e}".split("e")
+
+    def _nombre(n):
+        return f"{int(n):,}".replace(",", " ")
+
+    mo.md(f"""
+    **Réponse :**
+
+    1. Mieux que le hasard, oui : {_s.mean():.0f} en moyenne (de {_s.min():.0f} à {_s.max():.0f}) contre {score_hasard:.0f}.
+       Mieux aussi que la règle sur l'angle seul ({score_regle_angle:.0f}). Mais loin de la règle avec anticipation
+       ({score_regle_anticipee:.0f}), et ce après 60 000 interactions.
+    2. L'écart est grand : {_s.max() - _s.min():.0f} points entre le plus mauvais et le meilleur essai, soit
+       {(_s.max() - _s.min()) / _s.mean():.0%} du score moyen, pour un même algorithme. Un seul essai ne permet donc pas de
+       conclure. Il faut plusieurs graines, et donner la moyenne et l'étendue des scores.
+    3. 20 nombres découpés en 8 intervalles donnent $8^{{20}} \\approx {_mantisse} \\times 10^{{{int(_exposant)}}}$ états.
+       Pour une image de 84 x 84 pixels à 256 niveaux de gris, c'est $256^{{7056}}$ états : un nombre de
+       {_nombre(_chiffres_image)} chiffres. Même ici, avec {_nombre(_n_etats)} états, les 60 000 pas n'en visitent que
+       {resultats_table['visites'].mean():.0%}. Une table ne
+       généralise pas d'une case à sa voisine : chaque état doit être vécu, plusieurs fois. L'approche ne passe pas à
+       l'échelle. Il faut une fonction qui généralise : un réseau, c'est DQN.
     """)
     return
 
@@ -560,8 +599,8 @@ def _(mo):
 @app.function
 def cibles_dqn(recompenses, q_suivants, termines, gamma):
     """Cibles de régression de DQN, une par transition, sans gradient."""
-    # TODO 3
-    raise NotImplementedError("À compléter")
+    meilleur_suivant = q_suivants.max(dim=1).values  # (B,) : la meilleure action de l'état suivant
+    return (recompenses + gamma * (1 - termines) * meilleur_suivant).detach()
 
 
 @app.cell(hide_code=True)
@@ -698,10 +737,10 @@ def _(
     return (resultats_dqn,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Votre réponse :**
+    **Questions**
 
     1. Les courbes montent-elles régulièrement, comme la courbe d'un entraînement supervisé ? Décrivez ce que vous
        voyez, essai par essai.
@@ -710,8 +749,48 @@ def _(mo):
        tableau mesure-t-il les scores sur d'autres épisodes que ceux qui ont servi à choisir ce réseau ?
     3. Si vous n'aviez lancé qu'un seul essai, qu'auriez-vous conclu ? Que faut-il exiger d'un résultat publié
        en apprentissage par renforcement ?
+    """)
+    return
 
-    ...
+
+@app.cell
+def _(mo, np, resultats_dqn):
+    _evals = resultats_dqn["evals"]  # (essai, évaluation) : une évaluation sans exploration tous les 2 500 pas
+    _pas = (np.arange(_evals.shape[1]) + 1) * 2_500
+
+    def _nombre(n):
+        return f"{int(n):,}".replace(",", " ")
+
+    def _decrire(i):
+        _e = _evals[i]
+        _chute = int(np.argmin(np.diff(_e)))
+        _premier = f"premier 500 à {_nombre(_pas[np.argmax(_e >= 500)])} pas" if (_e >= 500).any() else "jamais 500"
+        return (f"essai {i + 1} : {_premier} ; plus forte chute de {_e[_chute]:.0f} à {_e[_chute + 1]:.0f} entre "
+                f"{_nombre(_pas[_chute])} et {_nombre(_pas[_chute + 1])} pas ; {_e[-1]:.0f} à la dernière évaluation")
+
+    _a_20, _a_25 = [_evals[:, int(np.searchsorted(_pas, p))] for p in (20_000, 25_000)]
+    _dernier, _meilleur = resultats_dqn["dernier"], resultats_dqn["meilleur"]
+    _pire = int(np.argmin(_dernier))
+    mo.md(f"""
+    **Réponse :**
+
+    1. Non. Les scores montent, s'effondrent, puis remontent, sans tendance régulière :
+       - {_decrire(0)} ;
+       - {_decrire(1)} ;
+       - {_decrire(2)}.
+
+       Un réseau qui tenait le mât peut l'oublier quelques milliers de pas plus tard : il apprend sur les données
+       qu'il produit lui-même, et ses cibles bougent avec lui.
+    2. À 20 000 pas : {", ".join(f"{s:.0f}" for s in _a_20)}. À 25 000 pas : {", ".join(f"{s:.0f}" for s in _a_25)}.
+       Le score dépend beaucoup du moment où l'on s'arrête. Le dernier réseau peut tomber dans un creux : celui de
+       l'essai {_pire + 1} obtient {_dernier[_pire]:.0f}, son meilleur réseau conservé {_meilleur[_pire]:.0f}. On garde donc le
+       meilleur, comme on garde le meilleur point de contrôle sur la validation en apprentissage supervisé. Mais ce
+       réseau a été choisi parce qu'il a bien réussi ses 5 épisodes d'évaluation : sur ces épisodes, son score est
+       optimiste. Les 10 autres épisodes du tableau jouent le rôle du test : ils mesurent le réseau choisi sans biais.
+    3. Avec le seul essai {_pire + 1}, arrêté à la fin, j'aurais conclu que DQN échoue ({_dernier[_pire]:.0f}). Avec l'essai 1,
+       qu'il résout le problème. Un résultat publié doit donc donner plusieurs graines (au moins 3, souvent 5 à 10),
+       la moyenne et l'étendue des scores, le budget d'interactions, la règle de choix du réseau (dernier ou meilleur),
+       et une évaluation sans exploration sur des épisodes qui n'ont pas servi à ce choix.
     """)
     return
 
@@ -863,10 +942,10 @@ def _(ReseauQ, mo, politique_reseau, resultats_dqn, resultats_ppo, torch, tp):
     return
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Votre réponse :**
+    **Questions**
 
     1. Classez les méthodes selon trois critères : score final, régularité d'un essai à l'autre, nombre
        d'interactions nécessaires.
@@ -874,8 +953,77 @@ def _(mo):
        centre du rail ? La récompense demandait-elle qu'il y reste ?
     3. Une des lignes du tableau n'a demandé aucune interaction et aucun entraînement. Pourquoi ne s'en
        contente-t-on pas toujours ?
+    """)
+    return
 
-    ...
+
+@app.cell
+def _(
+    ReseauQ,
+    mo,
+    np,
+    politique_regle_anticipee,
+    politique_reseau,
+    resultats_dqn,
+    resultats_ppo,
+    resultats_table,
+    score_hasard,
+    score_regle_angle,
+    score_regle_anticipee,
+    torch,
+    tp,
+):
+    mo.stop(not ((tp.SORTIES / "tp5_dqn.pt").exists() and (tp.SORTIES / "tp5_ppo.zip").exists()),
+            mo.md("Relancez les entraînements de DQN et de PPO pour calculer la réponse."))
+    _dqn = ReseauQ()
+    _dqn.load_state_dict(torch.load(tp.SORTIES / "tp5_dqn.pt"))
+    _agents = {"DQN": politique_reseau(_dqn), "PPO": tp.politique_ppo(tp.charger_ppo(tp.SORTIES / "tp5_ppo")),
+               "règle": politique_regle_anticipee}
+    _anim, _ecart = {}, {}
+    for _nom, _politique in _agents.items():
+        _obs = tp.trajectoire("CartPole-v1", _politique, graine=3)[1]  # l'épisode des animations
+        _anim[_nom] = (np.degrees(np.abs(_obs[:, 2]).max()), _obs[:, 0].min(), _obs[:, 0].max())
+        # écart maximal au centre du rail sur les 10 épisodes du tableau
+        _ecart[_nom] = max(np.abs(tp.trajectoire("CartPole-v1", _politique, graine=1000 + _k)[1][:, 0]).max()
+                           for _k in range(10))
+
+    def _plage(v):
+        if np.min(v) == np.max(v):
+            return f"{np.min(v):.0f} sur les {len(v)} essais"
+        return f"{np.mean(v):.0f} en moyenne, de {np.min(v):.0f} à {np.max(v):.0f}"
+
+    def _rechute(courbes):  # plus forte baisse d'un point au suivant, sur les courbes d'entraînement
+        return max(-np.nanmin(np.diff(c[~np.isnan(c)])) for c in courbes)
+
+    _ppo_moyen = np.nanmean(resultats_ppo["courbes"], axis=0)
+    _ppo_450 = f"{int((np.argmax(_ppo_moyen >= 450) + 1) * 500):,}".replace(",", " ")
+    _evals = resultats_dqn["evals"]
+    mo.md(f"""
+    **Réponse :**
+
+    1. **Score final.** La règle avec anticipation ({score_regle_anticipee:.0f}), PPO ({_plage(resultats_ppo['scores'])}) et
+       DQN avec le meilleur réseau conservé ({_plage(resultats_dqn['meilleur'])}) atteignent le maximum. Suivent DQN avec
+       le dernier réseau ({_plage(resultats_dqn['dernier'])}), la table ({_plage(resultats_table['scores'])}), la règle sur
+       l'angle seul ({score_regle_angle:.0f}) et le hasard ({score_hasard:.0f}).
+       **Régularité.** PPO est le plus régulier : même score sur les trois essais, et des courbes d'entraînement qui
+       montent presque sans rechute (au plus {_rechute(resultats_ppo['courbes']):.0f} points de baisse). Viennent ensuite la
+       table, dont les essais vont de {resultats_table['scores'].min():.0f} à {resultats_table['scores'].max():.0f}, puis DQN :
+       jusqu'à {-np.diff(_evals, axis=1).min():.0f} points perdus entre deux évaluations, et des derniers réseaux de
+       {resultats_dqn['dernier'].min():.0f} à {resultats_dqn['dernier'].max():.0f}.
+       **Interactions.** Aucune pour les règles. 30 000 pour PPO et DQN : PPO dépasse 450 en moyenne vers {_ppo_450} pas.
+       60 000 pour la table, pour un score bien plus bas.
+    2. Non. DQN fait osciller le mât (jusqu'à {_anim['DQN'][0]:.1f}°), mais garde le chariot près du centre : entre
+       {_anim['DQN'][1]:+.2f} et {_anim['DQN'][2]:+.2f} sur l'épisode animé, jamais à plus de {_ecart['DQN']:.2f} du centre
+       sur les 10 épisodes du tableau. PPO tient le mât presque immobile (au plus {_anim['PPO'][0]:.1f}°), mais laisse le
+       chariot glisser lentement d'un côté : jusqu'à {_ecart['PPO']:.2f} du centre. La récompense ne demandait pas de
+       rester au centre, seulement de ne pas sortir du rail (± 2,4) et de garder le mât à moins de 12°. La règle, qui
+       ignore la position, va jusqu'à {_ecart['règle']:.2f} : presque au bout du rail. Chacun a trouvé sa façon de gagner
+       ses 500 points ; aucune n'est « la bonne », puisque la récompense ne les distingue pas.
+    3. La règle demande de connaître la physique du problème, et un expert pour l'écrire et la régler. Sur CartPole,
+       quatre nombres et une dynamique connue suffisent. Ce n'est plus possible quand l'état est une image ou des
+       dizaines de capteurs, quand la dynamique est mal connue, ou quand l'objectif combine plusieurs critères. La
+       règle est aussi fragile : elle ignore la position, et un épisode un peu plus long la ferait sortir du rail.
+       Si le problème change, il faut la réécrire, alors qu'un agent se réentraîne avec la même récompense.
     """)
     return
 
@@ -932,13 +1080,14 @@ def _(N_PAS, bouton_mountain, mo, np, plt, tp):
     _ax.legend(fontsize=7, loc="lower right")
     _fig.tight_layout()
     _s = _cache["scores_entrainement"]
+    resultats_mountaincar = _cache  # pour la réponse de l'étape 6
     mo.vstack([
         _fig,
         mo.md(f"PPO : **{len(_s)}** épisodes joués pendant l'entraînement, dont **{int((_s > -200).sum())}** ont atteint le sommet. "
               f"Score de la politique apprise : **{float(_cache['score_ppo']):.0f}**. "
               f"Score de la règle d'une ligne : **{float(_cache['score_regle']):.0f}**."),
     ])
-    return
+    return (resultats_mountaincar,)
 
 
 @app.cell(hide_code=True)
@@ -962,13 +1111,28 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
-    **Votre réponse :** proposez une modification de la récompense de MountainCar qui aiderait l'agent
-    (indice : que sait la règle d'une ligne ?). Quel risque prend-on quand on modifie la récompense pour
-    guider l'agent ?
+def _(mo, resultats_mountaincar):
+    _s = resultats_mountaincar["scores_entrainement"]
+    _arrivees = int((_s > -200).sum())
+    _bilan = ("aucun n'a atteint le sommet. Tous ont reçu −200 : il n'avait rien à apprendre" if _arrivees == 0 else
+              f"{_arrivees} seulement ont atteint le sommet, trop peu pour apprendre")
+    mo.md(f"""
+    *Question : proposez une modification de la récompense de MountainCar qui aiderait l'agent (indice : que sait
+    la règle d'une ligne ?). Quel risque prend-on quand on modifie la récompense pour guider l'agent ?*
 
-    ...
+    **Réponse :** pendant ses 30 000 pas, PPO a joué {len(_s)} épisodes, et {_bilan}. La règle d'une ligne
+    arrive en {-float(resultats_mountaincar['score_regle']):.0f} pas. Elle sait que l'**élan** compte : pousser dans le sens
+    du mouvement ajoute de l'énergie, et c'est l'énergie qui fait monter la voiture.
+
+    On peut donc récompenser le gain d'énergie mécanique : ajouter à chaque pas un bonus proportionnel à
+    Φ(s') − Φ(s), où Φ est l'énergie (hauteur de la voiture plus un terme en vitesse²). Une action qui donne de
+    l'élan est alors récompensée tout de suite, bien avant la première arrivée au sommet.
+
+    Le risque : l'agent optimise ce qu'on a écrit, pas ce qu'on voulait. Avec un simple bonus de vitesse, il
+    pourrait apprendre à osciller sans fin dans la vallée pour accumuler des bonus, sans jamais finir. La forme
+    γΦ(s') − Φ(s) limite ce risque : les bonus se compensent sur un aller-retour, et la meilleure politique reste la
+    même qu'avec la récompense d'origine. Dans tous les cas, on injecte notre propre idée de la solution : il faut
+    toujours mesurer l'agent final sur la récompense d'origine, ici le nombre de pas pour arriver.
     """)
     return
 
@@ -982,19 +1146,40 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    mo.md(r"""
+def _(
+    mo,
+    np,
+    resultats_dqn,
+    resultats_mountaincar,
+    resultats_ppo,
+    resultats_table,
+    score_hasard,
+    score_regle_angle,
+    score_regle_anticipee,
+):
+    _t, _d, _p = resultats_table, resultats_dqn, resultats_ppo
+
+    def _etendue(v):
+        return f"{np.min(v):.0f} sur les {len(v)} essais" if np.min(v) == np.max(v) else f"de {np.min(v):.0f} à {np.max(v):.0f}"
+
+    mo.md(f"""
     | Rubrique | Votre réponse |
     |---|---|
     | Problème | Maintenir un système en équilibre par une suite de décisions |
-    | Baselines sans apprentissage et leurs scores | ... |
-    | Baseline classique (table) et son score | ... |
-    | Méthode profonde retenue et pourquoi | ... |
-    | Régularité d'un essai à l'autre | ... |
-    | Le deep learning est-il justifié sur CartPole ? | ... |
-    | Dans quelle situation le serait-il clairement ? | ... |
-    | Trois questions à poser avant de proposer du renforcement à un client | ... |
+    | Baselines sans apprentissage et leurs scores | Hasard : {score_hasard:.0f}. Pousser du côté où le mât penche : {score_regle_angle:.0f}. Avec anticipation (k = 0,25) : {score_regle_anticipee:.0f}, le maximum, sans aucune interaction. |
+    | Baseline classique (table) et son score | Q-learning tabulaire : {np.mean(_t['scores']):.0f} en moyenne (de {np.min(_t['scores']):.0f} à {np.max(_t['scores']):.0f}) après 60 000 interactions, avec {_t['visites'].mean():.0%} des états visités. |
+    | Méthode profonde retenue et pourquoi | PPO (Stable-Baselines3) : {_etendue(_p['scores'])}, en {float(_p['duree']):.0f} s et 30 000 interactions par essai, avec une bibliothèque éprouvée. DQN atteint aussi {np.mean(_d['meilleur']):.0f}, mais seulement si l'on conserve le meilleur réseau évalué. |
+    | Régularité d'un essai à l'autre | PPO : {_etendue(_p['scores'])}. DQN : dernier réseau {_etendue(_d['dernier'])}, meilleur réseau conservé {_etendue(_d['meilleur'])}. Table : {_etendue(_t['scores'])}. Trois essais seulement par méthode. |
+    | Le deep learning est-il justifié sur CartPole ? | Non. Une règle de deux lignes obtient {score_regle_anticipee:.0f} sans entraînement : les réseaux ne font que l'égaler. CartPole sert à apprendre les méthodes, pas à les justifier. |
+    | Dans quelle situation le serait-il clairement ? | Quand on ne sait pas écrire la règle : état de grande dimension (images, dizaines de capteurs), dynamique mal connue, objectif qui combine plusieurs critères. Et avec un simulateur fidèle pour apprendre sans risque : robotique, pilotage d'un procédé, jeux. |
+    | Trois questions à poser avant de proposer du renforcement à un client | 1. Existe-t-il un simulateur fidèle, ou peut-on explorer sans danger sur le système réel ? 2. Sait-on écrire une récompense qui arrive souvent ? (MountainCar : {len(resultats_mountaincar['scores_entrainement'])} épisodes sans une seule réussite.) 3. Une règle métier ou une commande classique (régulateur PID) fait-elle déjà le travail ? |
+    """)
+    return
 
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ### Bilan de la journée
 
     Le Jour 5 ne fait pas partie du projet Usine 4.0 : ses deux TD sont rendus tels quels, complétés.
