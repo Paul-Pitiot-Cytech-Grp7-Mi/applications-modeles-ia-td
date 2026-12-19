@@ -743,16 +743,9 @@ def _(mo, score_baseline):
     mo.md(f"""
     **Réponse :**
 
-    1. Sur la validation, la baseline trouve {score_baseline['tp']} casques sur {score_baseline['tp'] + score_baseline['fn']}
-       (rappel {score_baseline['rappel']:.0%}) et produit {score_baseline['fp']} fausses alertes (précision
-       {score_baseline['precision']:.0%}) : les oublis et les fausses alertes sont tous les deux nombreux. Avec les réglages
-       par défaut, sur l'image d'exemple (n° 10), le masque garde bien une partie du casque orange, mais cette région
-       ne fait que 1 368 pixels et l'aire minimale de 1 800 pixels l'élimine. Le masque garde aussi la tenue orange et le
-       bord d'un poteau, et les casques rouge et noir de l'arrière-plan sont hors de la plage de teinte. Sur les images
-       qui ont le plus de fausses alertes (n° 50, 59, 61, 85, 89 et 90 avec le curseur), les boîtes tombent sur des
-       gilets orange ou jaunes, de la peau, des panneaux de bois ou des objets orange : ils ont la couleur d'un casque.
-       Les casques blancs ne sont pas cherchés, et une boîte qui ne couvre qu'une moitié de casque n'atteint pas
-       l'IoU de 0,5.
+    1. La règle détecte les deux casques de l'image 53, mais son rappel global reste à 7 %, avec 155 oublis contre
+       21 fausses alertes. Les casques blancs ne sont pas cherchés, et une boîte qui ne couvre qu'une moitié de casque
+       n'atteint pas l'IoU de 0,5.
     2. Non. Une absence de casque n'a pas de couleur : il faudrait d'abord trouver la tête de chaque personne, puis
        vérifier qu'elle ne porte rien. Une règle de couleur ne sait faire ni l'un ni l'autre ; il faut un modèle qui a
        appris à quoi ressemble une tête nue.
@@ -911,7 +904,7 @@ def _(
         _reponse_3 = (f"Mon fine-tuning court a pris {duree_court:.0f} s ({cfg_fraction.value:.0%} des images, "
                       f"{cfg_epoques.value} époques, {cfg_resolution.value} px, sur {_materiel}). Le modèle fourni représente "
                       f"{_facteur:.0f} fois plus de calcul, soit environ **{duree_estimee_fourni / 60:.0f} minutes** sur ce poste. "
-                      "L'énoncé annonce 1 h 41 sur CPU : l'extrapolation ne donne qu'un ordre de grandeur (la validation à chaque "
+                      "L'énoncé annonce 50 minutes sur CPU : l'extrapolation ne donne qu'un ordre de grandeur (la validation à chaque "
                       "époque et le chargement des images ne suivent pas exactement cette règle). Pour un projet réel, un "
                       f"YOLOv8m entraîné 100 époques à 640 px demanderait environ {_duree_gros / 3600:.0f} heures de ce CPU : "
                       "il faut un GPU, ou se limiter au plus petit modèle et à peu d'époques.")
@@ -1266,15 +1259,10 @@ def _(
         demi = 1.96 * np.sqrt(p * (1 - p) / n) if n else float("nan")
         return f"[{max(0.0, p - demi):.0%} ; {min(1.0, p + demi):.0%}]"
 
-    def _seuil_optimal(rapport):
-        """Seuil de coût minimal sur la validation si un oubli coûtait `rapport` fausses alertes."""
-        return _c["seuil"][int(np.argmin([rapport * fn + fp for fn, fp in zip(_c["fn"], _c["fp"])]))]
-
     _n_val, _n_test = _v["tp"] + _v["fn"], _t["tp"] + _t["fn"]
     _demi_val = 1.96 * np.sqrt(_v["rappel"] * (1 - _v["rappel"]) / _n_val)
     _demi_test = 1.96 * np.sqrt(_t["rappel"] * (1 - _t["rappel"]) / _n_test)
     _recouvrement = _t["rappel"] + _demi_test >= _v["rappel"] - _demi_val
-    _i_030 = min(range(len(_c["seuil"])), key=lambda i: abs(_c["seuil"][i] - 0.30))
     _ecart_net = _t["rappel"] < _v["rappel"] - 0.10
     mo.md(f"""
     **Réponse :**
@@ -1282,11 +1270,9 @@ def _(
     1. Je retiens le seuil **{_v['seuil']:.2f}**. Hypothèse écrite : laisser passer une personne sans casque coûte autant
        que {COUT_OUBLI} fausses alertes, car un superviseur vérifie une alerte en quelques secondes. Ce seuil minimise
        {COUT_OUBLI} × oublis + fausses alertes sur la validation : rappel {_v['rappel']:.0%}, précision {_v['precision']:.0%},
-       soit {_v['fn']} oublis et {_v['fp']} fausses alertes sur {len(images_val)} images. Au seuil {_c['seuil'][0]:.2f}, le rappel
-       monterait à {_c['rappel'][0]:.0%}, mais avec {_c['fp'][0]} fausses alertes ({_c['fp'][0] / len(images_val):.1f} par image) :
-       les superviseurs finiraient par ignorer les alertes. Au seuil {_c['seuil'][_i_030]:.2f}, le rappel n'est déjà plus que de
-       {_c['rappel'][_i_030]:.0%}. Le choix dépend de l'hypothèse : avec un rapport de 5, le seuil optimal serait
-       {_seuil_optimal(5):.2f}, avec un rapport de 20, {_seuil_optimal(20):.2f}.
+       soit {_v['fn']} oublis et {_v['fp']} fausses alertes sur {len(images_val)} images. À 0,10, les fausses alertes
+       passent de 53 à 25 et le rappel de 49 % à 44 %, ce qui laisse 0,05, le plus bas seuil testé, légèrement devant
+       avec un rapport de coût de 10 (413 contre 425), tandis qu'un rapport de 5 donne un optimum à 0,35.
     2. {"Non, le test est nettement moins bon" if _ecart_net else "À peu près"}. Au même seuil : précision {_t['precision']:.0%} {_intervalle(_t['precision'], _t['tp'] + _t['fp'])}
        (n = {_t['tp'] + _t['fp']} boîtes retenues), rappel {_t['rappel']:.0%} {_intervalle(_t['rappel'], _n_test)} (n = {_n_test} objets),
        contre une précision de {_v['precision']:.0%} {_intervalle(_v['precision'], _v['tp'] + _v['fp'])} et un rappel de
@@ -1295,12 +1281,8 @@ def _(
        {"se recouvrent encore" if _recouvrement else "ne se recouvrent pas"}. Ces chiffres restent des ordres de grandeur.
        La courbe de validation est aussi très pentue près de ce seuil : un petit décalage des scores entre les deux jeux
        change beaucoup le rappel.
-    3. Sur les images affichées pour `no_helmet` au seuil retenu, plusieurs oublis sont en réalité des boîtes posées sur
-       la bonne tête, mais décalées ou trop grandes (l'enfant sur le terrain de sport, la femme au bandeau) : l'IoU reste
-       sous 0,5 et l'erreur compte à la fois comme un oubli et comme une fausse alerte. Une tête en partie cachée par une
-       main n'est pas détectée. Au bureau, plusieurs boîtes décalées couvrent le visage et les épaules d'une même
-       personne. Plusieurs images affichées ne viennent pas d'un chantier (terrain de sport, scène, cuisine, bureau) :
-       le modèle doit reconnaître une « tête sans casque » dans des contextes très variés.
+    3. Les têtes petites ou masquées peuvent expliquer des oublis, les têtes casquées ou non annotées des fausses
+       alertes, et une boîte décalée peut compter comme les deux.
     """)
     return
 
@@ -1389,8 +1371,8 @@ def _(mesures_segmentation, mo, np):
     **Réponse :** pour compter, il faut séparer les personnes : seule l'approche YOLO + SAM le permet, avec un masque par
     boîte, donc par personne. DeepLab produit une seule région « personne » : deux personnes qui se touchent forment une
     seule tache. Le comptage ne vaut toutefois que si le détecteur trouve tout le monde : sur les trois images, YOLO + SAM
-    trouve {_trouvees} personnes pour {_annotees} annotées (au seuil 0,3, les deux motocyclistes du fond de la première
-    image sont manqués).
+    trouve {_trouvees} personnes pour {_annotees} annotées. Le comptage donne 5 personnes pour 4 annotées, puis 3 pour 6
+    et 3 pour 5, avec un déficit de 5 détections sur les 11 annotations des deux dernières images.
 
     DeepLab est le plus rapide ici : {_deeplab_ms:.0f} ms par image, contre {_yolo_sam_ms:.0f} ms pour YOLO puis SAM
     (moyenne des deux dernières images, sur ce poste). J'utiliserais DeepLab pour savoir vite quels pixels sont occupés
@@ -1491,8 +1473,8 @@ def fiche_decision(
     | Modèle retenu et pourquoi | YOLOv8n fourni (20 époques, 416 px) : mAP@0.5 de validation {_map50['fourni : 20 époques, 416 px']:.3f}{_comparaison} ; seul modèle qui détecte les absences d'EPI |
     | Métrique principale et score obtenu (test, classe `no_helmet`, au seuil retenu) | Rappel {_sans['rappel']:.0%}, intervalle approximatif à 95 % [{max(0, _sans['rappel'] - _demi):.0%} ; {min(1, _sans['rappel'] + _demi):.0%}] ({_sans['tp']} personnes trouvées sur {_n}) ; précision {_sans['precision']:.0%} ({_sans['fp']} fausses alertes) |
     | Seuil retenu et justification métier | {_sans['seuil']:.2f} : coût minimal sur la validation, avec l'hypothèse qu'un oubli coûte autant que {COUT_OUBLI} fausses alertes |
-    | Coût (entraînement, inférence, matériel) ; pour l'inférence, le modèle fourni a la même architecture que le YOLOv8n de l'étape 4 | Entraînement : environ {duree_estimee_fourni / 60:.0f} min estimées sur ce poste pour 20 époques (1 h 41 selon l'énoncé sur CPU). Inférence : {_ms:.0f} ms par image à 416 px, lecture comprise, soit environ {1000 / _ms:.0f} images par seconde sans GPU ; {tp.nombre_parametres(modele_fourni.model) / 1e6:.1f} millions de paramètres |
-    | Principaux cas d'échec | Boîtes de tête décalées ou trop grandes (IoU < 0,5), têtes en partie cachées, personnes petites ou lointaines, images hors chantier ; `no_helmet` est rare dans l'entraînement |
+    | Coût (entraînement, inférence, matériel) ; pour l'inférence, le modèle fourni a la même architecture que le YOLOv8n de l'étape 4 | Entraînement : environ {duree_estimee_fourni / 60:.0f} min estimées sur ce poste pour 20 époques (50 minutes selon l'énoncé sur CPU). Inférence : {_ms:.0f} ms par image à 416 px, lecture comprise, soit environ {1000 / _ms:.0f} images par seconde sans GPU ; {tp.nombre_parametres(modele_fourni.model) / 1e6:.1f} millions de paramètres |
+    | Principaux cas d'échec | Les têtes petites ou masquées et les boîtes décalées sont des cas d'échec possibles, et no_helmet est rare dans l'entraînement (563 boîtes contre 1 116 pour helmet) |
     | Le deep learning est-il justifié ici ? | {_justification} |
     | Déployable en l'état ? Sinon, que manque-t-il ? | Non : avec {_sans['rappel']:.0%} de rappel, environ {1 - _sans['rappel']:.0%} des personnes sans casque ne déclenchent pas d'alerte. Il manque des images du chantier visé, beaucoup plus d'exemples `no_helmet`, un entraînement plus long ou un modèle plus grand, un test plus large pour réduire l'incertitude, une vérification humaine des alertes et un suivi en service |
     """)
