@@ -304,10 +304,12 @@ du dépôt de l'enseignant) renvoie une erreur 404 au 9 novembre 2026, et l'arch
 une autre version (800 / 200 images, 12 classes, sans partie test). La version du TD (1 132 / 143 / 141 images,
 11 classes) a été copiée dans `donnees/construction-ppe/` depuis un téléchargement de l'archive officielle fait le
 20 octobre 2026 ; le chargeur du cours la reconnaît alors sans rien télécharger. ETTh1 et SKAB sont téléchargés
-normalement. L'étape 11 du TD 2 attend des annotations NEU-DET au format `.xml`, absentes de la copie locale
-(voir `projet/README.md`) : la cellule s'arrête avec le message prévu par le cours.
+normalement. L'étape 11 du TD 2 attend des annotations NEU-DET au format `.xml`. La copie locale (voir
+`projet/README.md`) n'a que des étiquettes YOLO : `scripts/neu_yolo_vers_voc.py` en reconstruit les `.xml` dans
+`donnees/NEU/annotations_voc/`, avant l'export du TD 2.
 
 ```bash
+uv run --locked python scripts/neu_yolo_vers_voc.py
 YOLO_OFFLINE=1 TP_AUTO=1 uv run --locked marimo export html tp2_detection.py -o __marimo__/tp2_detection.html --force
 TP_AUTO=1 uv run --locked marimo export html tp3_series_temporelles.py -o __marimo__/tp3_series_temporelles.html --force
 uv run --locked python scripts/verifier_exports.py __marimo__/tp2_detection.html __marimo__/tp3_series_temporelles.html

@@ -29,8 +29,9 @@ graine 0) est celui de `tp.decoupage_neu()`, imposé pour tout le projet par [`S
 La source officielle est le [groupe de Kechen Song à Northeastern University](https://faculty.neu.edu.cn/songkc/en/zdylm/263265/list/index.htm).
 L'exécution locale utilise les 1 800 images de [cette archive publique NEU-DET](https://github.com/raoke0/NEU-DETdataset),
 révision `a759242a9aab8739d63674af481b1976ac8ad416`, copiées dans `donnees/NEU/`.
-Cette copie contient des annotations YOLO `.txt`, sans XML. Elles ne sont pas utilisées par la classification ;
-pour une future brique de localisation, suivre l'exigence d'annotations XML du README principal.
+Cette copie contient des annotations YOLO `.txt`, sans XML. Elles ne sont pas utilisées par la classification.
+L'étape 11 du TD 2 attend des `.xml` : `uv run --locked python scripts/neu_yolo_vers_voc.py` les reconstruit
+dans `donnees/NEU/annotations_voc/` à partir des `.txt`, sans modifier l'archive.
 Empreinte SHA-256 de l'archive utilisée :
 `eec896b46f68e202d5760181f76f772ddafceaa27507447764e6819a0bb80fd1`.
 
