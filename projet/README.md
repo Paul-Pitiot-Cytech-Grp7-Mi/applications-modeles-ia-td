@@ -20,8 +20,8 @@ Le choix principal garde le budget de 30 images par type ; le test de 100 images
 jusqu'au bilan final. Les calculs sont derrière des boutons et leurs résultats sont conservés localement.
 Les fonctions du TP 1 sont recopiées conformément au modèle du cours et testées dans les deux notebooks.
 
-Les résultats réels et les figures sont dans `projet/__marimo__/brique1_classification.html` et leur synthèse
-dans [RESULTATS.md](../RESULTATS.md). Le découpage utilisé (`n_test_par_classe=100`, `n_val_par_classe=20`,
+Les résultats réels et les figures sont dans `projet/__marimo__/brique1_classification.html`.
+Le découpage utilisé (`n_test_par_classe=100`, `n_val_par_classe=20`,
 graine 0) est celui de `tp.decoupage_neu()`, imposé pour tout le projet par [`SUJET.md`](SUJET.md).
 
 ## Données NEU utilisées
