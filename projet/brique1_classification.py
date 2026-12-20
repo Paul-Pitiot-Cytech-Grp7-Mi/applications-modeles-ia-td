@@ -1,7 +1,7 @@
 import marimo
 
 __generated_with = "0.25.1"
-app = marimo.App(width="medium", app_title="Usine 4.0 — Classification des défauts", auto_download=["html"])
+app = marimo.App(width="medium", app_title="Usine 4.0 - Classification des défauts", auto_download=["html"])
 
 
 @app.cell(hide_code=True)
@@ -31,7 +31,7 @@ def _():
 @app.cell(hide_code=True)
 def _(mo, tp):
     mo.md(f"""
-    # Usine 4.0 — Brique 1 : classifier les défauts d'acier
+    # Usine 4.0 - Brique 1 : classifier les défauts d'acier
 
     **Question métier :** reconnaître un des six défauts NEU avec seulement 30 images annotées par type.
     Le protocole garde 20 images de validation et 100 images de test par classe. Les expériences à 10 et
@@ -164,7 +164,7 @@ def _(
             _hist = torch.load(_chemin, map_location="cpu")["historique"]
         essais_ft_neu.append(_hist)
         resultats_neu.append({"images / classe": 30, "méthode": f"Fine-tuning {_etages} étage(s)",
-                             "accuracy validation": _hist["accuracy"][-1], "C": "—"})
+                             "accuracy validation": _hist["accuracy"][-1], "C": "-"})
     _retenu = max(essais_ft_neu, key=lambda h: h["accuracy"][-1])
     etages_retenus_neu = _retenu["étages"]
     choix_neu = max(resultats_neu, key=lambda r: r["accuracy validation"])["méthode"]
@@ -176,7 +176,7 @@ def _(
     modele_neu = _m.to(_dev).eval()
     tp.sauver_cache("brique1_validation", tableau=json.dumps(resultats_neu, ensure_ascii=False),
                     courbes=json.dumps(courbes_neu, ensure_ascii=False))
-    mo.vstack([mo.md("## Comparaison à 30 images par classe — validation uniquement"),
+    mo.vstack([mo.md("## Comparaison à 30 images par classe - validation uniquement"),
                tp.tableau(resultats_neu, mo), mo.md(f"**Choix principal sur validation : {choix_neu}.**")])
     return (
         choix_neu, classes_neu, courbes_neu, essais_ft_neu, etages_retenus_neu,
@@ -281,7 +281,7 @@ def _(
     tableau_test_neu = json.loads(str(_cache["tableau"]))
     pred_neu, pred_ft_neu = _cache["prediction"], _cache["prediction_ft"]
     matrice_neu, _fig = tp.matrice_confusion(y_test_neu, pred_neu, classes_neu, taille=5)
-    mo.vstack([mo.md(f"## Test réservé : {len(y_test_neu)} images — choix figé : {choix_neu}"),
+    mo.vstack([mo.md(f"## Test réservé : {len(y_test_neu)} images - choix figé : {choix_neu}"),
                tp.tableau(tableau_test_neu, mo), _fig])
     return ds_test_neu, matrice_neu, pred_ft_neu, pred_neu, tableau_test_neu
 
@@ -298,7 +298,7 @@ def _(classes_neu, ds_test_neu, grad_cam, matrice_neu, mo, modele_neu, np, pred_
         _carte = grad_cam(modele_neu, modele_neu.features[-1], _x[None].to(tp.appareil()))
         _images.extend([tp.denormaliser(_x), tp.superposer(tp.denormaliser(_x), _carte)])
         _titre = f"réel : {classes_neu[y_test_neu[_i]]}\nprédit : {classes_neu[pred_ft_neu[_i]]}"
-        _titres.extend(["Image — " + _titre, "Grad-CAM — " + _titre])
+        _titres.extend(["Image - " + _titre, "Grad-CAM - " + _titre])
     _constat = ("Contrôle synthétique : ces cartes ne renseignent pas sur des défauts réels. " if tp.MODE_TEST else
                 "Sur les erreurs inclusion → scratches affichées, la zone chaude couvre des régions sombres "
                 "allongées ou leur voisinage, parfois près d'un bord ; sur crazing correctement prédit, elle "
